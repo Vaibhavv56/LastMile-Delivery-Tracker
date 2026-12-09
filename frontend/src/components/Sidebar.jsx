@@ -16,6 +16,7 @@ import {
   ChevronRight,
   TrendingUp,
   Globe,
+  Sparkles,
 } from "lucide-react";
 
 export default function Sidebar({
@@ -33,7 +34,7 @@ export default function Sidebar({
     { id: "customers", label: "Customers", icon: Users },
     { id: "agents", label: "Delivery Agents", icon: Truck },
     { id: "zones", label: "Zones & Areas", icon: MapPin },
-    { id: "rates", label: "Rate Cards", icon: DollarSign },
+    { id: "rates", label: "AI Pricing", icon: Sparkles },
     { id: "cod", label: "COD Charges", icon: CircleDollarSign },
     { id: "failed", label: "Failed Deliveries", icon: AlertTriangle },
     { id: "notifications", label: "Notifications", icon: Bell },

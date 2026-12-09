@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from "react";
-import { CircleDollarSign, Edit2, Check, X, ShieldAlert, MapPin } from "lucide-react";
+import { CircleDollarSign, Check, ShieldAlert } from "lucide-react";
 import { api } from "../utils/api";
 
 export default function CODChargesModule() {
-  const [rates, setRates] = useState([]);
+  const [policy, setPolicy] = useState(null);
+  const [codInput, setCodInput] = useState("50");
   const [loading, setLoading] = useState(false);
-  const [editingId, setEditingId] = useState(null);
-  const [editValue, setEditValue] = useState("");
+  const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [savedNotice, setSavedNotice] = useState("");
 
   useEffect(() => {
     loadData();
@@ -16,199 +17,103 @@ export default function CODChargesModule() {
   async function loadData() {
     try {
       setLoading(true);
-      const res = await api.getRates();
-      if (res.success) {
-        setRates(res.data);
+      const res = await api.getAiPricingPolicy();
+      if (res.success && res.data) {
+        setPolicy(res.data);
+        setCodInput(String(res.data.defaultCodCharge ?? 50));
       }
     } catch (err) {
-      console.error(err);
+      setErrorMessage(err.message || "Failed to load COD policy.");
     } finally {
       setLoading(false);
     }
   }
 
-  const handleStartEdit = (rate) => {
-    setEditingId(rate.id);
-    setEditValue(String(rate.codCharge));
-  };
-
-  const handleCancelEdit = () => {
-    setEditingId(null);
-    setEditValue("");
+  const handleSaveCOD = async (e) => {
+    e.preventDefault();
     setErrorMessage("");
-  };
+    setSavedNotice("");
+    const parsedVal = Number(codInput);
+    if (!Number.isFinite(parsedVal) || parsedVal < 0) {
+      setErrorMessage("Please enter a valid non-negative COD fee.");
+      return;
+    }
 
-  const handleSaveCOD = async (rate) => {
-    setErrorMessage("");
     try {
-      const parsedVal = Number(editValue);
-      if (isNaN(parsedVal) || parsedVal < 0) {
-        setErrorMessage("Please enter a valid positive number.");
-        return;
-      }
-
-      const res = await api.updateRate(rate.id, {
-        pickupZoneId: rate.pickupZoneId,
-        dropZoneId: rate.dropZoneId,
-        orderType: rate.orderType,
-        ratePerKg: rate.ratePerKg,
-        codCharge: parsedVal,
-        effectiveFrom: rate.effectiveFrom,
-      });
-
-      if (res.success) {
-        setEditingId(null);
-        loadData();
+      setSaving(true);
+      const res = await api.updateAiPricingPolicy({ defaultCodCharge: parsedVal });
+      if (res.success && res.data) {
+        setPolicy(res.data);
+        setCodInput(String(res.data.defaultCodCharge));
+        setSavedNotice("Global COD surcharge saved in AI Pricing Policy.");
       }
     } catch (err) {
       setErrorMessage(err.message || "Failed to update COD Charge.");
+    } finally {
+      setSaving(false);
     }
   };
-
-  // Aggregated averages for summary widgets
-  const b2bCodRates = rates.filter((r) => r.orderType === "B2B");
-  const b2cCodRates = rates.filter((r) => r.orderType === "B2C");
-
-  const avgB2bCod =
-    b2bCodRates.length > 0
-      ? b2bCodRates.reduce((acc, r) => acc + Number(r.codCharge), 0) / b2bCodRates.length
-      : 0;
-
-  const avgB2cCod =
-    b2cCodRates.length > 0
-      ? b2cCodRates.reduce((acc, r) => acc + Number(r.codCharge), 0) / b2cCodRates.length
-      : 0;
 
   return (
     <div className="fade-in">
       <div className="page-title-section">
         <div>
           <h1 className="page-title">COD Surcharges Configuration</h1>
-          <p className="page-subtitle">Configure Cash on Delivery logistics processing premiums</p>
-        </div>
-      </div>
-
-      {/* Aggregate Insight Cards */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px", marginBottom: "28px" }}>
-        <div style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", padding: "20px", borderRadius: "var(--radius-lg)" }}>
-          <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", fontWeight: "600" }}>Average B2C COD Surcharge</div>
-          <div style={{ fontSize: "1.75rem", fontWeight: "800", color: "var(--status-pending)", marginTop: "4px" }}>
-            ₹{avgB2cCod.toFixed(2)}
-          </div>
-          <p style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: "4px" }}>
-            Based on {b2cCodRates.length} retail zone rates
-          </p>
-        </div>
-
-        <div style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", padding: "20px", borderRadius: "var(--radius-lg)" }}>
-          <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", fontWeight: "600" }}>Average B2B COD Surcharge</div>
-          <div style={{ fontSize: "1.75rem", fontWeight: "800", color: "var(--primary)", marginTop: "4px" }}>
-            ₹{avgB2bCod.toFixed(2)}
-          </div>
-          <p style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: "4px" }}>
-            Based on {b2bCodRates.length} corporate zone rates
+          <p className="page-subtitle">
+            Manage global Cash on Delivery handling fees applied by the AI Pricing Agent
           </p>
         </div>
       </div>
 
-      {/* COD Charge Edit table */}
-      <div className="table-card">
-        <div className="table-controls">
-          <h3 style={{ fontSize: "1rem", fontWeight: "700" }}>COD Surcharges by Route Zone</h3>
-          {errorMessage && <span style={{ color: "var(--status-failed)", fontSize: "0.8rem", fontWeight: "600", display: "inline-flex", alignItems: "center", gap: "4px" }}><ShieldAlert size={14} /> {errorMessage}</span>}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "20px", marginBottom: "28px" }}>
+        <div style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", padding: "20px", borderRadius: "var(--radius-lg)" }}>
+          <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", fontWeight: "600" }}>
+            Active Global COD Surcharge
+          </div>
+          <div style={{ fontSize: "1.9rem", fontWeight: "800", color: "var(--primary)", marginTop: "4px" }}>
+            ₹{Number(policy?.defaultCodCharge ?? codInput ?? 0).toFixed(2)}
+          </div>
+          <p style={{ fontSize: "0.72rem", color: "var(--text-muted)", marginTop: "4px" }}>
+            Automatically applied to all Cash on Delivery shipments (editable per order)
+          </p>
         </div>
-        <div className="table-container">
+
+        <form
+          onSubmit={handleSaveCOD}
+          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", padding: "20px", borderRadius: "var(--radius-lg)" }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: "700", fontSize: "0.9rem", marginBottom: "12px" }}>
+            <CircleDollarSign size={18} className="text-primary" /> Update COD Handling Fee (₹)
+          </div>
           {loading ? (
-            <div style={{ padding: "40px", textAlign: "center" }}>Loading COD charges...</div>
-          ) : rates.length === 0 ? (
-            <div style={{ padding: "40px", textAlign: "center", color: "var(--text-muted)" }}>
-              No route rate cards registered yet. COD charges are configured on rate cards.
-            </div>
+            <div style={{ color: "var(--text-muted)", fontSize: "0.8rem" }}>Loading policy...</div>
           ) : (
-            <table className="custom-table">
-              <thead>
-                <tr>
-                  <th>Pickup Hub Zone</th>
-                  <th>Drop Hub Zone</th>
-                  <th>Order Type / Segment</th>
-                  <th>COD Surcharge (₹)</th>
-                  <th>Last Updated</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rates.map((rate) => (
-                  <tr key={rate.id}>
-                    <td style={{ fontWeight: "700" }}>
-                      <MapPin size={12} className="text-muted" style={{ marginRight: "4px", verticalAlign: "middle" }} /> {rate.pickupZone?.name || `Zone ${rate.pickupZoneId}`}
-                    </td>
-                    <td style={{ fontWeight: "700" }}>
-                      <MapPin size={12} className="text-muted" style={{ marginRight: "4px", verticalAlign: "middle" }} /> {rate.dropZone?.name || `Zone ${rate.dropZoneId}`}
-                    </td>
-                    <td>
-                      <span className={`status-badge ${rate.orderType === "B2B" ? "assigned" : "out_for_delivery"}`}>
-                        {rate.orderType}
-                      </span>
-                    </td>
-                    <td>
-                      {editingId === rate.id ? (
-                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                          <span style={{ fontWeight: "700" }}>₹</span>
-                          <input
-                            type="number"
-                            className="form-input"
-                            style={{ width: "100px", padding: "4px 8px" }}
-                            value={editValue}
-                            onChange={(e) => setEditValue(e.target.value)}
-                            autoFocus
-                          />
-                        </div>
-                      ) : (
-                        <strong style={{ fontSize: "0.95rem", color: "var(--text-primary)" }}>
-                          ₹{Number(rate.codCharge).toFixed(2)}
-                        </strong>
-                      )}
-                    </td>
-                    <td style={{ color: "var(--text-muted)", fontSize: "0.75rem" }}>
-                      {new Date(rate.updatedAt).toLocaleString()}
-                    </td>
-                    <td>
-                      {editingId === rate.id ? (
-                        <div className="action-buttons">
-                          <button
-                            className="btn btn-primary btn-icon"
-                            style={{ backgroundColor: "var(--status-delivered)", width: "28px", height: "28px" }}
-                            onClick={() => handleSaveCOD(rate)}
-                            title="Save"
-                          >
-                            <Check size={14} />
-                          </button>
-                          <button
-                            className="btn btn-secondary btn-icon"
-                            style={{ width: "28px", height: "28px" }}
-                            onClick={handleCancelEdit}
-                            title="Cancel"
-                          >
-                            <X size={14} />
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          className="btn btn-secondary btn-icon"
-                          style={{ width: "28px", height: "28px" }}
-                          onClick={() => handleStartEdit(rate)}
-                          title="Edit COD Charge"
-                        >
-                          <Edit2 size={14} />
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                className="form-input"
+                style={{ flex: 1, minWidth: "160px" }}
+                value={codInput}
+                onChange={(e) => setCodInput(e.target.value)}
+              />
+              <button type="submit" className="btn btn-primary" disabled={saving}>
+                <Check size={15} /> {saving ? "Saving..." : "Save COD Fee"}
+              </button>
+            </div>
           )}
-        </div>
+          {errorMessage && (
+            <div style={{ color: "var(--status-failed)", fontSize: "0.78rem", marginTop: "8px", display: "flex", alignItems: "center", gap: "4px" }}>
+              <ShieldAlert size={14} /> {errorMessage}
+            </div>
+          )}
+          {savedNotice && (
+            <div style={{ color: "var(--status-delivered)", fontSize: "0.78rem", marginTop: "8px", fontWeight: "600" }}>
+              {savedNotice}
+            </div>
+          )}
+        </form>
       </div>
     </div>
   );

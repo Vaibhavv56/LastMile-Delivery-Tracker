@@ -1,0 +1,625 @@
+import React, { useState, useEffect } from "react";
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+  Alert,
+  ActivityIndicator,
+  Switch,
+} from "react-native";
+import { Sparkles, Sliders, RotateCcw, Play } from "lucide-react-native";
+import { api } from "../../utils/api";
+import { SelectField, SelectPickerModal } from "../SelectPickerModal";
+
+export default function AdminRatesModule({
+  theme,
+  openCreateTrigger = false,
+  onResetCreateTrigger,
+}) {
+  const [zones, setZones] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [activePicker, setActivePicker] = useState(null);
+
+  const [aiPolicy, setAiPolicy] = useState({
+    enabled: true,
+    model: "gemini-2.5-flash",
+    baseRatePerKg: "10",
+    b2bRatePerKg: "8",
+    interZoneBaseFee: "25",
+    defaultCodCharge: "50",
+    distanceRatePerKm: "6",
+    trafficMaxSurgePct: "35",
+    heavySizeHandlingFee: "45",
+    fuelSurchargePct: "5",
+    demandSurgeMaxPct: "20",
+    minMultiplier: "0.85",
+    maxMultiplier: "1.75",
+    adminCustomInstructions: "",
+  });
+  const [savingPolicy, setSavingPolicy] = useState(false);
+  const [simForm, setSimForm] = useState({
+    pickupZoneId: "",
+    dropZoneId: "",
+    lengthCm: "45",
+    widthCm: "35",
+    heightCm: "25",
+    actualWeight: "8",
+    orderType: "B2C",
+    paymentType: "PREPAID",
+  });
+  const [simResult, setSimResult] = useState(null);
+  const [simulating, setSimulating] = useState(false);
+  const [simError, setSimError] = useState("");
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  useEffect(() => {
+    if (openCreateTrigger && onResetCreateTrigger) {
+      onResetCreateTrigger();
+    }
+  }, [openCreateTrigger]);
+
+  const applyPolicyResponse = (data) => {
+    setAiPolicy({
+      enabled: !!data.enabled,
+      model: data.model || "gemini-2.5-flash",
+      baseRatePerKg: String(data.baseRatePerKg ?? 10),
+      b2bRatePerKg: String(data.b2bRatePerKg ?? 8),
+      interZoneBaseFee: String(data.interZoneBaseFee ?? 25),
+      defaultCodCharge: String(data.defaultCodCharge ?? 50),
+      distanceRatePerKm: String(data.distanceRatePerKm ?? 6),
+      trafficMaxSurgePct: String(data.trafficMaxSurgePct ?? 35),
+      heavySizeHandlingFee: String(data.heavySizeHandlingFee ?? 45),
+      fuelSurchargePct: String(data.fuelSurchargePct ?? 5),
+      demandSurgeMaxPct: String(data.demandSurgeMaxPct ?? 20),
+      minMultiplier: String(data.minMultiplier ?? 0.85),
+      maxMultiplier: String(data.maxMultiplier ?? 1.75),
+      adminCustomInstructions: data.adminCustomInstructions || "",
+    });
+  };
+
+  async function loadData() {
+    try {
+      setLoading(true);
+      const [zonesRes, policyRes] = await Promise.all([
+        api.getZones(),
+        api.getAiPricingPolicy().catch(() => ({ success: false })),
+      ]);
+      if (zonesRes.success) {
+        setZones(zonesRes.data);
+        if (zonesRes.data.length > 0) {
+          setSimForm((prev) => ({
+            ...prev,
+            pickupZoneId: prev.pickupZoneId || String(zonesRes.data[0].id),
+            dropZoneId:
+              prev.dropZoneId || String(zonesRes.data[zonesRes.data.length > 1 ? 1 : 0].id),
+          }));
+        }
+      }
+      if (policyRes?.success && policyRes.data) {
+        applyPolicyResponse(policyRes.data);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const handleSaveAiPolicy = async () => {
+    try {
+      setSavingPolicy(true);
+      const res = await api.updateAiPricingPolicy({
+        enabled: !!aiPolicy.enabled,
+        model: aiPolicy.model,
+        baseRatePerKg: Number(aiPolicy.baseRatePerKg || 10),
+        b2bRatePerKg: Number(aiPolicy.b2bRatePerKg || 8),
+        interZoneBaseFee: Number(aiPolicy.interZoneBaseFee || 0),
+        defaultCodCharge: Number(aiPolicy.defaultCodCharge || 0),
+        distanceRatePerKm: Number(aiPolicy.distanceRatePerKm || 0),
+        trafficMaxSurgePct: Number(aiPolicy.trafficMaxSurgePct || 0),
+        heavySizeHandlingFee: Number(aiPolicy.heavySizeHandlingFee || 0),
+        fuelSurchargePct: Number(aiPolicy.fuelSurchargePct || 0),
+        demandSurgeMaxPct: Number(aiPolicy.demandSurgeMaxPct || 0),
+        minMultiplier: Number(aiPolicy.minMultiplier || 0.85),
+        maxMultiplier: Number(aiPolicy.maxMultiplier || 1.75),
+        adminCustomInstructions: aiPolicy.adminCustomInstructions,
+      });
+      if (res.success && res.data) {
+        applyPolicyResponse(res.data);
+        Alert.alert("Saved", "AI Pricing Agent policy updated.");
+      }
+    } catch (err) {
+      Alert.alert("Error", err.message || "Failed to update AI policy.");
+    } finally {
+      setSavingPolicy(false);
+    }
+  };
+
+  const handleResetAiPolicy = () => {
+    Alert.alert("Reset AI Policy", "Restore factory defaults?", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Reset",
+        onPress: async () => {
+          try {
+            setSavingPolicy(true);
+            const res = await api.resetAiPricingPolicy();
+            if (res.success && res.data) {
+              applyPolicyResponse(res.data);
+            }
+          } catch (err) {
+            Alert.alert("Error", err.message || "Reset failed.");
+          } finally {
+            setSavingPolicy(false);
+          }
+        },
+      },
+    ]);
+  };
+
+  const handleRunSimulation = async () => {
+    setSimError("");
+    if (!simForm.pickupZoneId || !simForm.dropZoneId) {
+      setSimError("Select pickup and drop zones.");
+      return;
+    }
+    try {
+      setSimulating(true);
+      const res = await api.simulateAiPricing({
+        pickupZoneId: Number(simForm.pickupZoneId),
+        dropZoneId: Number(simForm.dropZoneId),
+        lengthCm: Number(simForm.lengthCm || 35),
+        widthCm: Number(simForm.widthCm || 25),
+        heightCm: Number(simForm.heightCm || 20),
+        actualWeight: Number(simForm.actualWeight || 5),
+        orderType: simForm.orderType,
+        paymentType: simForm.paymentType,
+      });
+      if (res.success) {
+        setSimResult(res.data);
+      }
+    } catch (err) {
+      setSimError(err.message || "Simulation failed.");
+      setSimResult(null);
+    } finally {
+      setSimulating(false);
+    }
+  };
+
+  const pickerConfig = (() => {
+    if (activePicker === "aiModel") {
+      return {
+        title: "Select Gemini Model",
+        options: [
+          { value: "gemini-2.5-flash", label: "gemini-2.5-flash (Recommended)" },
+          { value: "gemini-flash-latest", label: "gemini-flash-latest" },
+          { value: "gemini-2.5-flash-lite", label: "gemini-2.5-flash-lite" },
+          { value: "gemini-2.5-pro", label: "gemini-2.5-pro" },
+        ],
+        selectedValue: aiPolicy.model,
+        onSelect: (v) => setAiPolicy({ ...aiPolicy, model: v }),
+      };
+    }
+    if (activePicker === "simPickupZone") {
+      return {
+        title: "Simulator Pickup Zone",
+        options: zones.map((z) => ({ value: String(z.id), label: z.name })),
+        selectedValue: simForm.pickupZoneId,
+        onSelect: (v) => setSimForm({ ...simForm, pickupZoneId: v }),
+      };
+    }
+    if (activePicker === "simDropZone") {
+      return {
+        title: "Simulator Drop Zone",
+        options: zones.map((z) => ({ value: String(z.id), label: z.name })),
+        selectedValue: simForm.dropZoneId,
+        onSelect: (v) => setSimForm({ ...simForm, dropZoneId: v }),
+      };
+    }
+    if (activePicker === "simOrderType") {
+      return {
+        title: "Simulator Segment",
+        options: [
+          { value: "B2C", label: "B2C Retail" },
+          { value: "B2B", label: "B2B Business" },
+        ],
+        selectedValue: simForm.orderType,
+        onSelect: (v) => setSimForm({ ...simForm, orderType: v }),
+      };
+    }
+    if (activePicker === "simPaymentType") {
+      return {
+        title: "Simulator Payment",
+        options: [
+          { value: "PREPAID", label: "Prepaid" },
+          { value: "COD", label: "COD" },
+        ],
+        selectedValue: simForm.paymentType,
+        onSelect: (v) => setSimForm({ ...simForm, paymentType: v }),
+      };
+    }
+    return null;
+  })();
+
+  return (
+    <View style={{ gap: 16 }}>
+      <View style={styles.titleSection}>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.pageTitle, { color: theme.textPrimary }]}>
+            AI Pricing Agent
+          </Text>
+          <Text style={[styles.pageSub, { color: theme.textMuted }]}>
+            Dynamic multi-factor Gemini pricing policy (static rate cards removed)
+          </Text>
+        </View>
+      </View>
+
+      {loading ? (
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: theme.bgCard, borderColor: theme.border, alignItems: "center", paddingVertical: 32 },
+          ]}
+        >
+          <ActivityIndicator size="large" color={theme.primary} />
+        </View>
+      ) : (
+        <View style={{ gap: 14 }}>
+          {/* Editable AI Policy Card */}
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: theme.bgCard, borderColor: theme.border, gap: 12 },
+            ]}
+          >
+            <View style={styles.rowBetween}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
+                <Sliders size={16} color={theme.primary} />
+                <Text style={{ fontSize: 15, fontWeight: "800", color: theme.textPrimary }}>
+                  Dynamic AI Pricing Policy
+                </Text>
+              </View>
+              <Switch
+                value={!!aiPolicy.enabled}
+                onValueChange={(v) => setAiPolicy({ ...aiPolicy, enabled: v })}
+                trackColor={{ false: theme.border, true: theme.primary }}
+              />
+            </View>
+
+            <View style={styles.row2}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.label, { color: theme.textSecondary }]}>B2C Rate (₹/kg)</Text>
+                <TextInput
+                  style={[styles.input, { backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary }]}
+                  keyboardType="decimal-pad"
+                  value={aiPolicy.baseRatePerKg}
+                  onChangeText={(v) => setAiPolicy({ ...aiPolicy, baseRatePerKg: v })}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.label, { color: theme.textSecondary }]}>B2B Rate (₹/kg)</Text>
+                <TextInput
+                  style={[styles.input, { backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary }]}
+                  keyboardType="decimal-pad"
+                  value={aiPolicy.b2bRatePerKg}
+                  onChangeText={(v) => setAiPolicy({ ...aiPolicy, b2bRatePerKg: v })}
+                />
+              </View>
+            </View>
+
+            <View style={styles.row2}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.label, { color: theme.textSecondary }]}>Inter-Zone Fee (₹)</Text>
+                <TextInput
+                  style={[styles.input, { backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary }]}
+                  keyboardType="decimal-pad"
+                  value={aiPolicy.interZoneBaseFee}
+                  onChangeText={(v) => setAiPolicy({ ...aiPolicy, interZoneBaseFee: v })}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.label, { color: theme.textSecondary }]}>Default COD Fee (₹)</Text>
+                <TextInput
+                  style={[styles.input, { backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary }]}
+                  keyboardType="decimal-pad"
+                  value={aiPolicy.defaultCodCharge}
+                  onChangeText={(v) => setAiPolicy({ ...aiPolicy, defaultCodCharge: v })}
+                />
+              </View>
+            </View>
+
+            <View style={styles.row2}>
+              <View style={{ flex: 1 }}>
+                <SelectField
+                  label="Gemini Model"
+                  valueLabel={aiPolicy.model}
+                  onPress={() => setActivePicker("aiModel")}
+                  theme={theme}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.label, { color: theme.textSecondary }]}>Distance Rate (₹/km)</Text>
+                <TextInput
+                  style={[styles.input, { backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary }]}
+                  keyboardType="decimal-pad"
+                  value={aiPolicy.distanceRatePerKm}
+                  onChangeText={(v) => setAiPolicy({ ...aiPolicy, distanceRatePerKm: v })}
+                />
+              </View>
+            </View>
+
+            <View style={styles.row2}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.label, { color: theme.textSecondary }]}>Max Traffic Surge (%)</Text>
+                <TextInput
+                  style={[styles.input, { backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary }]}
+                  keyboardType="decimal-pad"
+                  value={aiPolicy.trafficMaxSurgePct}
+                  onChangeText={(v) => setAiPolicy({ ...aiPolicy, trafficMaxSurgePct: v })}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.label, { color: theme.textSecondary }]}>Heavy Handling Fee (₹)</Text>
+                <TextInput
+                  style={[styles.input, { backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary }]}
+                  keyboardType="decimal-pad"
+                  value={aiPolicy.heavySizeHandlingFee}
+                  onChangeText={(v) => setAiPolicy({ ...aiPolicy, heavySizeHandlingFee: v })}
+                />
+              </View>
+            </View>
+
+            <View style={styles.row2}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.label, { color: theme.textSecondary }]}>Demand Surge Cap (%)</Text>
+                <TextInput
+                  style={[styles.input, { backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary }]}
+                  keyboardType="decimal-pad"
+                  value={aiPolicy.demandSurgeMaxPct}
+                  onChangeText={(v) => setAiPolicy({ ...aiPolicy, demandSurgeMaxPct: v })}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.label, { color: theme.textSecondary }]}>Fuel & Ops (%)</Text>
+                <TextInput
+                  style={[styles.input, { backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary }]}
+                  keyboardType="decimal-pad"
+                  value={aiPolicy.fuelSurchargePct}
+                  onChangeText={(v) => setAiPolicy({ ...aiPolicy, fuelSurchargePct: v })}
+                />
+              </View>
+            </View>
+
+            <View style={styles.row2}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.label, { color: theme.textSecondary }]}>Min Multiplier</Text>
+                <TextInput
+                  style={[styles.input, { backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary }]}
+                  keyboardType="decimal-pad"
+                  value={aiPolicy.minMultiplier}
+                  onChangeText={(v) => setAiPolicy({ ...aiPolicy, minMultiplier: v })}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.label, { color: theme.textSecondary }]}>Max Multiplier</Text>
+                <TextInput
+                  style={[styles.input, { backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary }]}
+                  keyboardType="decimal-pad"
+                  value={aiPolicy.maxMultiplier}
+                  onChangeText={(v) => setAiPolicy({ ...aiPolicy, maxMultiplier: v })}
+                />
+              </View>
+            </View>
+
+            <View>
+              <Text style={[styles.label, { color: theme.textSecondary }]}>
+                Custom Gemini Pricing Instructions
+              </Text>
+              <TextInput
+                multiline
+                numberOfLines={3}
+                style={[styles.input, { minHeight: 68, textAlignVertical: "top", backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary }]}
+                value={aiPolicy.adminCustomInstructions}
+                onChangeText={(v) => setAiPolicy({ ...aiPolicy, adminCustomInstructions: v })}
+                placeholder="Instructions for how Gemini evaluates traffic, size, urgency..."
+                placeholderTextColor={theme.textMuted}
+              />
+            </View>
+
+            <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 10 }}>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, { backgroundColor: theme.bgApp, borderColor: theme.border, flexDirection: "row", alignItems: "center", gap: 6 }]}
+                onPress={handleResetAiPolicy}
+                disabled={savingPolicy}
+              >
+                <RotateCcw size={13} color={theme.textSecondary} />
+                <Text style={{ color: theme.textSecondary, fontWeight: "600", fontSize: 12 }}>Reset</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
+                onPress={handleSaveAiPolicy}
+                disabled={savingPolicy}
+              >
+                <Text style={{ color: theme.textActiveItem, fontWeight: "700", fontSize: 12 }}>
+                  {savingPolicy ? "Saving..." : "Save AI Policy"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Live AI Simulator Card */}
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: theme.bgCard, borderColor: theme.border, gap: 12 },
+            ]}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Sparkles size={16} color={theme.primary} />
+              <Text style={{ fontSize: 15, fontWeight: "800", color: theme.textPrimary }}>
+                Live AI Price Simulator
+              </Text>
+            </View>
+
+            <View style={styles.row2}>
+              <View style={{ flex: 1 }}>
+                <SelectField
+                  label="Pickup Zone"
+                  valueLabel={zones.find((z) => String(z.id) === String(simForm.pickupZoneId))?.name}
+                  onPress={() => setActivePicker("simPickupZone")}
+                  theme={theme}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <SelectField
+                  label="Drop Zone"
+                  valueLabel={zones.find((z) => String(z.id) === String(simForm.dropZoneId))?.name}
+                  onPress={() => setActivePicker("simDropZone")}
+                  theme={theme}
+                />
+              </View>
+            </View>
+
+            <View style={styles.row2}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.label, { color: theme.textSecondary }]}>L × W × H (cm)</Text>
+                <View style={{ flexDirection: "row", gap: 4 }}>
+                  <TextInput style={[styles.input, { flex: 1, backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary }]} keyboardType="numeric" value={simForm.lengthCm} onChangeText={(v) => setSimForm({ ...simForm, lengthCm: v })} />
+                  <TextInput style={[styles.input, { flex: 1, backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary }]} keyboardType="numeric" value={simForm.widthCm} onChangeText={(v) => setSimForm({ ...simForm, widthCm: v })} />
+                  <TextInput style={[styles.input, { flex: 1, backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary }]} keyboardType="numeric" value={simForm.heightCm} onChangeText={(v) => setSimForm({ ...simForm, heightCm: v })} />
+                </View>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.label, { color: theme.textSecondary }]}>Weight (KG)</Text>
+                <TextInput
+                  style={[styles.input, { backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary }]}
+                  keyboardType="decimal-pad"
+                  value={simForm.actualWeight}
+                  onChangeText={(v) => setSimForm({ ...simForm, actualWeight: v })}
+                />
+              </View>
+            </View>
+
+            <View style={styles.row2}>
+              <View style={{ flex: 1 }}>
+                <SelectField
+                  label="Segment"
+                  valueLabel={simForm.orderType}
+                  onPress={() => setActivePicker("simOrderType")}
+                  theme={theme}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <SelectField
+                  label="Payment"
+                  valueLabel={simForm.paymentType}
+                  onPress={() => setActivePicker("simPaymentType")}
+                  theme={theme}
+                />
+              </View>
+            </View>
+
+            <TouchableOpacity
+              style={[styles.primaryBtn, { backgroundColor: theme.primary, justifyContent: "center" }]}
+              onPress={handleRunSimulation}
+              disabled={simulating}
+            >
+              <Play size={14} color={theme.textActiveItem} />
+              <Text style={{ color: theme.textActiveItem, fontWeight: "700", fontSize: 12 }}>
+                {simulating ? "Evaluating via Gemini..." : "Run AI Simulation"}
+              </Text>
+            </TouchableOpacity>
+
+            {!!simError && (
+              <View style={[styles.errBox, { backgroundColor: theme.status.FAILED.bg }]}>
+                <Text style={{ color: theme.status.FAILED.text, fontSize: 12, fontWeight: "600" }}>
+                  {simError}
+                </Text>
+              </View>
+            )}
+
+            {simResult && (
+              <View style={[styles.rateCard, { backgroundColor: theme.bgApp, borderColor: theme.border }]}>
+                <View style={styles.rowBetween}>
+                  <Text style={{ fontSize: 11, fontWeight: "800", color: theme.primary }}>
+                    {simResult.mode} • {simResult.multiplierApplied}x
+                  </Text>
+                  <Text style={{ fontSize: 11, color: theme.textMuted }}>
+                    {simResult.telemetry?.distanceKm} km • {simResult.telemetry?.trafficLevel} traffic
+                  </Text>
+                </View>
+                <View style={styles.rowBetween}>
+                  <Text style={{ fontSize: 12, color: theme.textMuted }}>
+                    Baseline: ₹{Number(simResult.baseDeliveryCharge).toFixed(2)}
+                  </Text>
+                  <Text style={{ fontSize: 14, fontWeight: "800", color: theme.primary }}>
+                    AI Delivery: ₹{Number(simResult.recommendedDeliveryCharge).toFixed(2)}
+                  </Text>
+                </View>
+                <Text style={{ fontSize: 11, color: theme.textSecondary, fontStyle: "italic" }}>
+                  {simResult.reasoningSummary}
+                </Text>
+              </View>
+            )}
+          </View>
+        </View>
+      )}
+
+      {pickerConfig && (
+        <SelectPickerModal
+          visible={!!activePicker}
+          title={pickerConfig.title}
+          options={pickerConfig.options}
+          selectedValue={pickerConfig.selectedValue}
+          onSelect={pickerConfig.onSelect}
+          onClose={() => setActivePicker(null)}
+          theme={theme}
+        />
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  titleSection: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 12,
+    flexWrap: "wrap",
+  },
+  pageTitle: { fontSize: 22, fontWeight: "800", letterSpacing: -0.5 },
+  pageSub: { fontSize: 12, marginTop: 2 },
+  card: { padding: 16, borderRadius: 8, borderWidth: 1 },
+  primaryBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 6,
+  },
+  secondaryBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  rateCard: { padding: 14, borderRadius: 6, borderWidth: 1, gap: 8 },
+  rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
+  row2: { flexDirection: "row", gap: 10 },
+  label: { fontSize: 12, fontWeight: "700", marginBottom: 6 },
+  input: {
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 4,
+    borderWidth: 1,
+    fontSize: 13,
+  },
+  errBox: { padding: 10, borderRadius: 4 },
+});

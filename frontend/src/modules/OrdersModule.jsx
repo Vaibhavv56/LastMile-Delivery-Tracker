@@ -21,7 +21,9 @@ import {
   Activity,
   Compass,
   CheckCircle2,
-  User
+  User,
+  Edit2,
+  Sparkles
 } from "lucide-react";
 import { api } from "../utils/api";
 
@@ -57,6 +59,10 @@ export default function OrdersModule({
   const [trackingOpen, setTrackingOpen] = useState(false);
   const [assignAgentOpen, setAssignAgentOpen] = useState(false);
   const [statusOverrideOpen, setStatusOverrideOpen] = useState(false);
+  const [priceEditOpen, setPriceEditOpen] = useState(false);
+  const [priceForm, setPriceForm] = useState({ deliveryCharge: "", codCharge: "", remarks: "" });
+  const [adminQuote, setAdminQuote] = useState(null);
+  const [estimatingQuote, setEstimatingQuote] = useState(false);
 
   // Forms state
   const [newOrder, setNewOrder] = useState({
@@ -71,6 +77,8 @@ export default function OrdersModule({
     actualWeight: "",
     orderType: "B2C",
     paymentType: "PREPAID",
+    customDeliveryCharge: "",
+    customCodCharge: "",
   });
   const [selectedAgentId, setSelectedAgentId] = useState("");
   const [overrideStatus, setOverrideStatus] = useState("PENDING");
@@ -172,11 +180,18 @@ export default function OrdersModule({
         actualWeight: Number(newOrder.actualWeight),
         orderType: newOrder.orderType,
         paymentType: newOrder.paymentType,
+        ...(newOrder.customDeliveryCharge !== ""
+          ? { customDeliveryCharge: Number(newOrder.customDeliveryCharge) }
+          : {}),
+        ...(newOrder.customCodCharge !== ""
+          ? { customCodCharge: Number(newOrder.customCodCharge) }
+          : {}),
       };
 
       const res = await api.createOrder(payload);
       if (res.success) {
         setCreateFormOpen(false);
+        setAdminQuote(null);
         setNewOrder({
           customerId: "",
           pickupAreaId: "",
@@ -189,11 +204,85 @@ export default function OrdersModule({
           actualWeight: "",
           orderType: "B2C",
           paymentType: "PREPAID",
+          customDeliveryCharge: "",
+          customCodCharge: "",
         });
         loadOrders();
       }
     } catch (err) {
       setErrorMessage(err.message || "Failed to create order.");
+    }
+  };
+
+  const handleCalculateAdminQuote = async () => {
+    setErrorMessage("");
+    if (
+      !newOrder.pickupAreaId ||
+      !newOrder.dropAreaId ||
+      !newOrder.lengthCm ||
+      !newOrder.widthCm ||
+      !newOrder.heightCm ||
+      !newOrder.actualWeight
+    ) {
+      setErrorMessage("Select pickup/drop areas and parcel dimensions/weight to compute AI quote.");
+      return;
+    }
+    try {
+      setEstimatingQuote(true);
+      const res = await api.estimateOrderCharges({
+        pickupAreaId: Number(newOrder.pickupAreaId),
+        dropAreaId: Number(newOrder.dropAreaId),
+        pickupAddress: newOrder.pickupAddress,
+        dropAddress: newOrder.dropAddress,
+        lengthCm: Number(newOrder.lengthCm),
+        widthCm: Number(newOrder.widthCm),
+        heightCm: Number(newOrder.heightCm),
+        actualWeight: Number(newOrder.actualWeight),
+        orderType: newOrder.orderType,
+        paymentType: newOrder.paymentType,
+      });
+      if (res.success && res.data) {
+        setAdminQuote(res.data);
+        setNewOrder((prev) => ({
+          ...prev,
+          customDeliveryCharge: String(res.data.deliveryCharge),
+          customCodCharge: String(res.data.codCharge),
+        }));
+      }
+    } catch (err) {
+      setErrorMessage(err.message || "Failed to calculate AI quote.");
+    } finally {
+      setEstimatingQuote(false);
+    }
+  };
+
+  const openPriceEditModal = (order) => {
+    setSelectedOrder(order);
+    setPriceForm({
+      deliveryCharge: String(Number(order.deliveryCharge || 0).toFixed(2)),
+      codCharge: String(Number(order.codCharge || 0).toFixed(2)),
+      remarks: "",
+    });
+    setPriceEditOpen(true);
+  };
+
+  const handleUpdateOrderPrice = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api.updateOrderPrice(selectedOrder.id, {
+        deliveryCharge: Number(priceForm.deliveryCharge),
+        codCharge: Number(priceForm.codCharge || 0),
+        remarks: priceForm.remarks,
+      });
+      if (res.success) {
+        setPriceEditOpen(false);
+        loadOrders();
+        if (detailsOpen) {
+          viewDetails(selectedOrder.id);
+        }
+      }
+    } catch (err) {
+      alert(err.message || "Error updating order price.");
     }
   };
 
@@ -466,6 +555,13 @@ export default function OrdersModule({
                         >
                           <CheckSquare size={16} />
                         </button>
+                        <button
+                          className="btn btn-secondary btn-icon"
+                          title="Edit Shipment Price"
+                          onClick={() => openPriceEditModal(order)}
+                        >
+                          <DollarSign size={16} />
+                        </button>
                       </div>
                     </td>
                     <td>
@@ -671,9 +767,19 @@ export default function OrdersModule({
                 </div>
 
                 <div style={{ border: "1px solid var(--border)", padding: "16px", borderRadius: "var(--radius-md)" }}>
-                  <h4 style={{ fontSize: "0.85rem", fontWeight: "700", marginBottom: "12px", display: "flex", alignItems: "center", gap: "6px" }}>
-                    <DollarSign size={16} className="text-primary" /> Invoice Breakdown
-                  </h4>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+                    <h4 style={{ fontSize: "0.85rem", fontWeight: "700", margin: 0, display: "flex", alignItems: "center", gap: "6px" }}>
+                      <DollarSign size={16} className="text-primary" /> Invoice Breakdown
+                    </h4>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ padding: "4px 10px", fontSize: "0.72rem" }}
+                      onClick={() => openPriceEditModal(selectedOrder)}
+                    >
+                      <Edit2 size={12} /> Edit Price
+                    </button>
+                  </div>
                   <table style={{ width: "100%", fontSize: "0.75rem", borderCollapse: "collapse" }}>
                     <tbody>
                       <tr style={{ borderBottom: "1px solid var(--border)" }}>
@@ -1043,6 +1149,61 @@ export default function OrdersModule({
                     </select>
                   </div>
                 </div>
+
+                {/* AI Pricing Preview + Admin Editable Override */}
+                <div style={{ padding: "14px", border: "1px solid var(--border)", borderRadius: "var(--radius-md)", backgroundColor: "var(--bg-app)", marginTop: "8px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px", gap: "8px" }}>
+                    <span style={{ fontSize: "0.8rem", fontWeight: "800", display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                      <Sparkles size={15} className="text-primary" /> AI Pricing & Admin Override
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ padding: "5px 10px", fontSize: "0.74rem" }}
+                      onClick={handleCalculateAdminQuote}
+                      disabled={estimatingQuote}
+                    >
+                      {estimatingQuote ? "Evaluating..." : "Get AI Quote"}
+                    </button>
+                  </div>
+
+                  {adminQuote?.aiPricing && (
+                    <div style={{ fontSize: "0.72rem", marginBottom: "10px", padding: "8px 10px", borderRadius: "var(--radius-sm)", backgroundColor: "var(--surface)", border: "1px solid var(--border)" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "4px" }}>
+                        <strong>{adminQuote.aiPricing.mode} ({adminQuote.aiPricing.telemetry?.distanceKm} km, {adminQuote.aiPricing.telemetry?.trafficLevel} traffic)</strong>
+                        <span style={{ color: "var(--primary)", fontWeight: "700" }}>Suggested: ₹{adminQuote.totalAmount}</span>
+                      </div>
+                      <div style={{ color: "var(--text-muted)", fontStyle: "italic" }}>{adminQuote.aiPricing.reasoningSummary}</div>
+                    </div>
+                  )}
+
+                  <div className="form-group row" style={{ marginBottom: 0 }}>
+                    <div>
+                      <label className="form-label">Custom Delivery Fee (₹)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        className="form-input"
+                        placeholder="Auto AI Price if blank"
+                        value={newOrder.customDeliveryCharge}
+                        onChange={(e) => setNewOrder({ ...newOrder, customDeliveryCharge: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <label className="form-label">Custom COD Fee (₹)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        className="form-input"
+                        placeholder="Auto AI Policy if blank"
+                        value={newOrder.customCodCharge}
+                        onChange={(e) => setNewOrder({ ...newOrder, customCodCharge: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                </div>
               </div>
               <div className="modal-footer">
                 <button
@@ -1293,6 +1454,82 @@ export default function OrdersModule({
           </div>
         );
       })()}
+
+      {/* Edit Order Price Modal */}
+      {priceEditOpen && selectedOrder && (
+        <div className="modal-backdrop" onClick={() => setPriceEditOpen(false)}>
+          <form
+            onSubmit={handleUpdateOrderPrice}
+            className="modal-content"
+            style={{ maxWidth: "460px" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <span className="modal-title">Edit Pricing • {selectedOrder.orderNumber}</span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-icon"
+                onClick={() => setPriceEditOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="form-group row">
+                <div>
+                  <label className="form-label">Delivery Fee (₹) *</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    required
+                    className="form-input"
+                    value={priceForm.deliveryCharge}
+                    onChange={(e) => setPriceForm({ ...priceForm, deliveryCharge: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="form-label">COD Surcharge (₹)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    className="form-input"
+                    value={priceForm.codCharge}
+                    onChange={(e) => setPriceForm({ ...priceForm, codCharge: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div style={{ padding: "12px", borderRadius: "var(--radius-sm)", backgroundColor: "var(--bg-app)", border: "1px solid var(--border)", display: "flex", justifyContent: "space-between", marginBottom: "14px", fontSize: "0.85rem" }}>
+                <span style={{ color: "var(--text-muted)", fontWeight: "600" }}>Updated Total Charge:</span>
+                <strong style={{ color: "var(--primary)" }}>
+                  ₹{(Number(priceForm.deliveryCharge || 0) + Number(priceForm.codCharge || 0)).toFixed(2)}
+                </strong>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Price Adjustment Reason</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="e.g., Traffic waiver, bulky crate handling adjustment"
+                  value={priceForm.remarks}
+                  onChange={(e) => setPriceForm({ ...priceForm, remarks: e.target.value })}
+                />
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-secondary" onClick={() => setPriceEditOpen(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary">
+                Save Updated Price
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

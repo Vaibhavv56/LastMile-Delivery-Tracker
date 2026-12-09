@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { api } from "../utils/api";
+import { createTileLayer } from "../utils/mapTiles";
 import {
   TrendingUp,
   Package,
@@ -525,11 +526,7 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
 
       leafletMapInstance.current = map;
 
-      L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
-        attribution: "© OpenStreetMap contributors © CARTO",
-        subdomains: "abcd",
-        maxZoom: 20
-      }).addTo(map);
+      createTileLayer(L, "positron").addTo(map);
 
       // Add grayscale filter wrapper
       container.style.filter = "grayscale(100%)";
@@ -1489,6 +1486,31 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
                             <span style={{ color: "var(--text-muted)" }}>Delivery Charge:</span>
                             <strong>₹{pricingEstimate.deliveryCharge}</strong>
                           </div>
+                          {pricingEstimate.aiPricing?.aiUsed && (
+                            <div style={{ padding: "8px 10px", borderRadius: "var(--radius-sm)", backgroundColor: "var(--surface)", border: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: "4px" }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", fontWeight: "700", color: "var(--primary)" }}>
+                                <span>AI Dynamic Pricing Factors</span>
+                                <span>
+                                  {pricingEstimate.aiPricing.telemetry?.distanceKm} km • {pricingEstimate.aiPricing.telemetry?.trafficLevel} Traffic • {pricingEstimate.aiPricing.telemetry?.sizeCategory}
+                                </span>
+                              </div>
+                              {pricingEstimate.aiPricing.factorBreakdown && (
+                                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "2px 10px", color: "var(--text-muted)" }}>
+                                  <span>Base Zone: ₹{pricingEstimate.aiPricing.factorBreakdown.baseZoneCharge}</span>
+                                  <span>Distance Adj: ₹{pricingEstimate.aiPricing.factorBreakdown.distanceAdjustment}</span>
+                                  <span>Traffic Surge: ₹{pricingEstimate.aiPricing.factorBreakdown.trafficSurcharge}</span>
+                                  <span>Size/Handling: ₹{pricingEstimate.aiPricing.factorBreakdown.sizeWeightHandling}</span>
+                                  <span>Fleet Demand: ₹{pricingEstimate.aiPricing.factorBreakdown.demandSurge}</span>
+                                  <span>Fuel & Ops: ₹{pricingEstimate.aiPricing.factorBreakdown.fuelOpsSurcharge}</span>
+                                </div>
+                              )}
+                              {pricingEstimate.aiPricing.reasoningSummary && (
+                                <div style={{ color: "var(--text-muted)", fontStyle: "italic" }}>
+                                  {pricingEstimate.aiPricing.reasoningSummary}
+                                </div>
+                              )}
+                            </div>
+                          )}
                           <div style={{ display: "flex", justifyContent: "space-between" }}>
                             <span style={{ color: "var(--text-muted)" }}>COD Surcharge:</span>
                             <strong>₹{pricingEstimate.codCharge}</strong>

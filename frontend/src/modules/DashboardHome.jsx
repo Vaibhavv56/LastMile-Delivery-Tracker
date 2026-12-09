@@ -330,7 +330,7 @@ export default function DashboardHome({
           <Plus size={14} /> Create Zone
         </button>
         <button onClick={onAddRate} className="btn btn-secondary btn-sm" style={{ padding: "6px 12px", fontSize: "0.8rem" }}>
-          <Plus size={14} /> Add Rate Card
+          <Plus size={14} /> AI Pricing Policy
         </button>
         <button onClick={onViewFailed} className="btn btn-secondary btn-sm" style={{ padding: "6px 12px", fontSize: "0.8rem", color: "var(--status-failed)" }}>
           <AlertTriangle size={14} /> Failed Deliveries

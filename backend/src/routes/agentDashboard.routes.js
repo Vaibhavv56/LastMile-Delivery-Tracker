@@ -5,6 +5,7 @@ import {
   getAgentProfile,
   updateAgentProfile,
   updateAgentAvailability,
+  updateAgentLocation,
   getAgentOrders,
   getAgentOrderById,
   updateAgentOrderStatus,
@@ -21,6 +22,7 @@ router.use(authorize("AGENT"));
 router.get("/profile", getAgentProfile);
 router.put("/profile", updateAgentProfile);
 router.patch("/availability", updateAgentAvailability);
+router.patch("/location", updateAgentLocation);
 router.get("/orders", getAgentOrders);
 router.get("/orders/:id", getAgentOrderById);
 router.patch("/orders/:id/status", updateAgentOrderStatus);

@@ -249,6 +249,19 @@ export const api = {
     return handleResponse(response);
   },
 
+  updateOrderPrice: async (orderId, { deliveryCharge, codCharge, remarks = "" }) => {
+    const response = await fetch(`${API_BASE_URL}/orders/${orderId}/price`, {
+      method: "PATCH",
+      headers: getHeaders(),
+      body: JSON.stringify({
+        deliveryCharge: Number(deliveryCharge),
+        codCharge: codCharge !== undefined && codCharge !== "" ? Number(codCharge) : undefined,
+        remarks,
+      }),
+    });
+    return handleResponse(response);
+  },
+
   // Customers
   getCustomers: async () => {
     const response = await fetch(`${API_BASE_URL}/customers`, {
@@ -481,6 +494,41 @@ export const api = {
     const response = await fetch(`${API_BASE_URL}/rates/${id}`, {
       method: "DELETE",
       headers: getHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  // AI Pricing Agent
+  getAiPricingPolicy: async () => {
+    const response = await fetch(`${API_BASE_URL}/rates/ai-policy`, {
+      method: "GET",
+      headers: getHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  updateAiPricingPolicy: async (policyData) => {
+    const response = await fetch(`${API_BASE_URL}/rates/ai-policy`, {
+      method: "PUT",
+      headers: getHeaders(),
+      body: JSON.stringify(policyData),
+    });
+    return handleResponse(response);
+  },
+
+  resetAiPricingPolicy: async () => {
+    const response = await fetch(`${API_BASE_URL}/rates/ai-policy/reset`, {
+      method: "POST",
+      headers: getHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  simulateAiPricing: async (simData) => {
+    const response = await fetch(`${API_BASE_URL}/rates/ai-simulate`, {
+      method: "POST",
+      headers: getHeaders(),
+      body: JSON.stringify(simData),
     });
     return handleResponse(response);
   },

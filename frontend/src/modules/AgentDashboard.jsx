@@ -27,6 +27,7 @@ import {
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { api } from "../utils/api";
+import { createTileLayer } from "../utils/mapTiles";
 
 const ZONE_COORDS = {
   Hinjewadi: [18.59, 73.74],
@@ -254,12 +255,8 @@ export default function AgentDashboard({ user, onLogout, darkMode, setDarkMode }
 
         mapRef.current = map;
 
-        // Add grayscale monochrome style tiles
-        L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
-          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-          subdomains: "abcd",
-          maxZoom: 20
-        }).addTo(map);
+        // Add tile layer (Geoapify positron / CARTO / OSM fallback)
+        createTileLayer(L, "positron").addTo(map);
 
         // Customize Markers
         const pickupIcon = L.divIcon({

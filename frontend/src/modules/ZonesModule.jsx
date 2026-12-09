@@ -17,6 +17,7 @@ import {
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { api } from "../utils/api";
+import { createTileLayer } from "../utils/mapTiles";
 
 // 20 Predefined Pune Region Polygons (Adjacent, Zero Overlaps)
 // Predefined Localized Grid Polygons for Maharashtra Cities (Pune, Mumbai, Nagpur, Nashik)
@@ -605,12 +606,8 @@ export default function ZonesModule() {
 
     mapInstanceRef.current = map;
 
-    // Add Light Tile layer
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
-      attribution: '© OpenStreetMap contributors © CARTO',
-      subdomains: 'abcd',
-      maxZoom: 20
-    }).addTo(map);
+    // Add Tile layer (via configured Geoapify/CARTO/OSM)
+    createTileLayer(L, "positron").addTo(map);
 
     // Setup groups
     polygonsGroupRef.current = L.layerGroup().addTo(map);

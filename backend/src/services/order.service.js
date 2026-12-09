@@ -1,6 +1,11 @@
 import prisma from "../config/prisma.js";
 import { generateOrderNumber } from "../utils/orderNumber.js";
 import { sendOrderStatusEmail } from "./email.service.js";
+import {
+    evaluateShipmentPriceWithAI,
+    getAiPricingPolicy,
+    computeBaseTariffFromPolicy
+} from "./aiPricing.service.js";
 
 // Predefined Localized Grid Polygons for Maharashtra Cities
 const PREDEFINED_POLYGONS = [
@@ -456,81 +461,126 @@ const resolveAreaFromCoords = async (lat, lng) => {
   return area;
 };
 
+const resolveAreaCoords = (area) => {
+  if (Number.isFinite(Number(area?.latitude)) && Number.isFinite(Number(area?.longitude))) {
+    return { lat: Number(area.latitude), lng: Number(area.longitude) };
+  }
+  const poly = PREDEFINED_POLYGONS.find(
+    (p) => area?.name && area.name.toLowerCase().includes(p.id.toLowerCase())
+  );
+  if (poly && poly.points.length > 0) {
+    const sum = poly.points.reduce(
+      (acc, pt) => ({ lat: acc.lat + pt[0], lng: acc.lng + pt[1] }),
+      { lat: 0, lng: 0 }
+    );
+    return {
+      lat: sum.lat / poly.points.length,
+      lng: sum.lng / poly.points.length
+    };
+  }
+  return { lat: null, lng: null };
+};
+
 export const estimateOrderChargesService = async (data) => {
     let pickupArea;
+    let pLat = data.pickupLat;
+    let pLng = data.pickupLng;
     if (data.pickupAreaId) {
         pickupArea = await prisma.area.findUnique({
             where: { id: Number(data.pickupAreaId) },
             include: { zone: true }
         });
     } else {
-        let lat = data.pickupLat;
-        let lng = data.pickupLng;
-        if (!lat || !lng) {
+        if (!pLat || !pLng) {
             const coords = await geocodeAddress(data.pickupAddress);
             if (!coords) throw new Error("Could not locate coordinates for the pickup address.");
-            lat = coords.lat;
-            lng = coords.lng;
+            pLat = coords.lat;
+            pLng = coords.lng;
         }
-        pickupArea = await resolveAreaFromCoords(lat, lng);
+        pickupArea = await resolveAreaFromCoords(pLat, pLng);
     }
 
     if (!pickupArea) {
         throw new Error("Pickup Area not found.");
     }
+    if (!pLat || !pLng) {
+        const fallbackCoords = resolveAreaCoords(pickupArea);
+        pLat = fallbackCoords.lat;
+        pLng = fallbackCoords.lng;
+    }
 
     let dropArea;
+    let dLat = data.dropLat;
+    let dLng = data.dropLng;
     if (data.dropAreaId) {
         dropArea = await prisma.area.findUnique({
             where: { id: Number(data.dropAreaId) },
             include: { zone: true }
         });
     } else {
-        let lat = data.dropLat;
-        let lng = data.dropLng;
-        if (!lat || !lng) {
+        if (!dLat || !dLng) {
             const coords = await geocodeAddress(data.dropAddress);
             if (!coords) throw new Error("Could not locate coordinates for the drop address.");
-            lat = coords.lat;
-            lng = coords.lng;
+            dLat = coords.lat;
+            dLng = coords.lng;
         }
-        dropArea = await resolveAreaFromCoords(lat, lng);
+        dropArea = await resolveAreaFromCoords(dLat, dLng);
     }
 
     if (!dropArea) {
         throw new Error("Drop Area not found.");
     }
+    if (!dLat || !dLng) {
+        const fallbackCoords = resolveAreaCoords(dropArea);
+        dLat = fallbackCoords.lat;
+        dLng = fallbackCoords.lng;
+    }
 
     const volumetricWeight = (Number(data.lengthCm) * Number(data.widthCm) * Number(data.heightCm)) / 5000;
     const billableWeight = Math.max(Number(data.actualWeight), volumetricWeight);
 
-    const rate = await prisma.rateCard.findFirst({
-        where: {
-            pickupZoneId: pickupArea.zoneId,
-            dropZoneId: dropArea.zoneId,
-            orderType: data.orderType
-        }
+    const policy = await getAiPricingPolicy();
+    const { ratePerKg, baseDeliveryCharge, codCharge } = computeBaseTariffFromPolicy({
+        pickupZoneId: pickupArea.zoneId,
+        dropZoneId: dropArea.zoneId,
+        orderType: data.orderType,
+        paymentType: data.paymentType,
+        billableWeight,
+        policy
     });
 
-    if (!rate) {
-        throw new Error("No operational service rate matches the solved routing.");
-    }
-
-    const deliveryCharge = Number(rate.ratePerKg) * billableWeight;
-    const codCharge = data.paymentType === "COD" ? Number(rate.codCharge) : 0;
-    const totalAmount = deliveryCharge + codCharge;
+    const aiPricing = await evaluateShipmentPriceWithAI({
+        pickupArea,
+        dropArea,
+        pickupLat: pLat,
+        pickupLng: pLng,
+        dropLat: dLat,
+        dropLng: dLng,
+        lengthCm: Number(data.lengthCm),
+        widthCm: Number(data.widthCm),
+        heightCm: Number(data.heightCm),
+        actualWeight: Number(data.actualWeight),
+        volumetricWeight,
+        billableWeight,
+        orderType: data.orderType,
+        paymentType: data.paymentType,
+        baseDeliveryCharge,
+        codCharge
+    });
 
     return {
         volumetric: volumetricWeight.toFixed(2),
         billable: billableWeight.toFixed(2),
-        deliveryCharge: deliveryCharge.toFixed(2),
+        baseDeliveryCharge: baseDeliveryCharge.toFixed(2),
+        deliveryCharge: aiPricing.recommendedDeliveryCharge.toFixed(2),
         codCharge: codCharge.toFixed(2),
-        totalAmount: totalAmount.toFixed(2),
-        ratePerKg: rate.ratePerKg
+        totalAmount: aiPricing.totalAmount.toFixed(2),
+        ratePerKg,
+        aiPricing
     };
 };
 
-export const createOrderService = async (data, adminId) => {
+export const createOrderService = async (data, adminId, actorRole = "CUSTOMER") => {
 
     // 1. Customer
 
@@ -546,6 +596,8 @@ export const createOrderService = async (data, adminId) => {
 
     // 2. Pickup Area Resolution
     let pickupArea;
+    let pLat = data.pickupLat;
+    let pLng = data.pickupLng;
     if (data.pickupAreaId) {
         pickupArea = await prisma.area.findUnique({
             where: {
@@ -556,23 +608,28 @@ export const createOrderService = async (data, adminId) => {
             }
         });
     } else {
-        let lat = data.pickupLat;
-        let lng = data.pickupLng;
-        if (!lat || !lng) {
+        if (!pLat || !pLng) {
             const coords = await geocodeAddress(data.pickupAddress);
             if (!coords) throw new Error("Could not locate coordinates for the pickup address.");
-            lat = coords.lat;
-            lng = coords.lng;
+            pLat = coords.lat;
+            pLng = coords.lng;
         }
-        pickupArea = await resolveAreaFromCoords(lat, lng);
+        pickupArea = await resolveAreaFromCoords(pLat, pLng);
     }
 
     if (!pickupArea) {
         throw new Error("Pickup Area not found.");
     }
+    if (!pLat || !pLng) {
+        const fallbackCoords = resolveAreaCoords(pickupArea);
+        pLat = fallbackCoords.lat;
+        pLng = fallbackCoords.lng;
+    }
 
     // 3. Drop Area Resolution
     let dropArea;
+    let dLat = data.dropLat;
+    let dLng = data.dropLng;
     if (data.dropAreaId) {
         dropArea = await prisma.area.findUnique({
             where: {
@@ -583,19 +640,22 @@ export const createOrderService = async (data, adminId) => {
             }
         });
     } else {
-        let lat = data.dropLat;
-        let lng = data.dropLng;
-        if (!lat || !lng) {
+        if (!dLat || !dLng) {
             const coords = await geocodeAddress(data.dropAddress);
             if (!coords) throw new Error("Could not locate coordinates for the drop address.");
-            lat = coords.lat;
-            lng = coords.lng;
+            dLat = coords.lat;
+            dLng = coords.lng;
         }
-        dropArea = await resolveAreaFromCoords(lat, lng);
+        dropArea = await resolveAreaFromCoords(dLat, dLng);
     }
 
     if (!dropArea) {
         throw new Error("Drop Area not found.");
+    }
+    if (!dLat || !dLng) {
+        const fallbackCoords = resolveAreaCoords(dropArea);
+        dLat = fallbackCoords.lat;
+        dLng = fallbackCoords.lng;
     }
 
     // 4. Volumetric Weight
@@ -613,38 +673,63 @@ export const createOrderService = async (data, adminId) => {
         volumetricWeight
     );
 
-    // 6. Rate Card
+    // 6. Charges (AI Pricing Policy + Admin Custom Price Override)
 
-    const rate = await prisma.rateCard.findFirst({
-
-        where: {
-
-            pickupZoneId: pickupArea.zoneId,
-
-            dropZoneId: dropArea.zoneId,
-
-            orderType: data.orderType
-
-        }
-
+    const policy = await getAiPricingPolicy();
+    const { baseDeliveryCharge, codCharge: baseCodCharge } = computeBaseTariffFromPolicy({
+        pickupZoneId: pickupArea.zoneId,
+        dropZoneId: dropArea.zoneId,
+        orderType: data.orderType,
+        paymentType: data.paymentType,
+        billableWeight,
+        policy
     });
 
-    if (!rate) {
-        throw new Error("Rate Card not found.");
-    }
+    const aiPricing = await evaluateShipmentPriceWithAI({
+        pickupArea,
+        dropArea,
+        pickupLat: pLat,
+        pickupLng: pLng,
+        dropLat: dLat,
+        dropLng: dLng,
+        lengthCm: Number(data.lengthCm),
+        widthCm: Number(data.widthCm),
+        heightCm: Number(data.heightCm),
+        actualWeight: Number(data.actualWeight),
+        volumetricWeight,
+        billableWeight,
+        orderType: data.orderType,
+        paymentType: data.paymentType,
+        baseDeliveryCharge,
+        codCharge: baseCodCharge
+    });
 
-    // 7. Charges
+    const hasAdminCustomDelivery =
+        actorRole === "ADMIN" &&
+        data.customDeliveryCharge !== undefined &&
+        data.customDeliveryCharge !== null &&
+        data.customDeliveryCharge !== "" &&
+        Number.isFinite(Number(data.customDeliveryCharge)) &&
+        Number(data.customDeliveryCharge) >= 0;
 
-    const deliveryCharge =
-        Number(rate.ratePerKg) * billableWeight;
+    const hasAdminCustomCod =
+        actorRole === "ADMIN" &&
+        data.customCodCharge !== undefined &&
+        data.customCodCharge !== null &&
+        data.customCodCharge !== "" &&
+        Number.isFinite(Number(data.customCodCharge)) &&
+        Number(data.customCodCharge) >= 0;
 
-    const codCharge =
-        data.paymentType === "COD"
-            ? Number(rate.codCharge)
-            : 0;
+    const deliveryCharge = hasAdminCustomDelivery
+        ? Math.round(Number(data.customDeliveryCharge) * 100) / 100
+        : aiPricing.recommendedDeliveryCharge;
+
+    const codCharge = hasAdminCustomCod
+        ? Math.round(Number(data.customCodCharge) * 100) / 100
+        : baseCodCharge;
 
     const totalAmount =
-        deliveryCharge + codCharge;
+        Math.round((deliveryCharge + codCharge) * 100) / 100;
 
     // 8. Order Number
 
@@ -700,6 +785,12 @@ export const createOrderService = async (data, adminId) => {
 
     // 10. Tracking History
 
+    const initialRemarks = hasAdminCustomDelivery || hasAdminCustomCod
+        ? `Order Created (Admin Price Override: ₹${totalAmount.toFixed(2)})`
+        : aiPricing.aiUsed
+        ? `Order Created (Gemini AI Price: ₹${totalAmount.toFixed(2)} — ${aiPricing.telemetry.distanceKm} km, ${aiPricing.telemetry.trafficLevel} traffic)`
+        : "Order Created";
+
     await prisma.trackingHistory.create({
 
         data: {
@@ -710,16 +801,19 @@ export const createOrderService = async (data, adminId) => {
 
             updatedById: adminId,
 
-            remarks: "Order Created"
+            remarks: initialRemarks
 
         }
 
     });
 
     // Trigger email notification
-    sendOrderStatusEmail(order.id, "PENDING", "Order Created").catch(err => console.error("Email dispatch failed:", err));
+    sendOrderStatusEmail(order.id, "PENDING", initialRemarks).catch(err => console.error("Email dispatch failed:", err));
 
-    return order;
+    return {
+        ...order,
+        aiPricing
+    };
 
 };
 
@@ -806,7 +900,15 @@ export const getOrderByIdService = async (id) => {
 
             customer: true,
 
-            assignedAgent: true,
+            assignedAgent: {
+                include: {
+                    agentProfile: {
+                        include: {
+                            location: true
+                        }
+                    }
+                }
+            },
 
             pickupZone: true,
 
@@ -1002,4 +1104,63 @@ export const updateOrderStatusService = async (
 
     return updatedOrder;
 
+};
+
+export const updateOrderPriceService = async (
+    orderId,
+    { deliveryCharge, codCharge, remarks },
+    adminId
+) => {
+    const order = await prisma.order.findUnique({
+        where: { id: orderId }
+    });
+
+    if (!order) {
+        throw new Error("Order not found.");
+    }
+
+    const parsedDelivery = Number(deliveryCharge);
+    if (!Number.isFinite(parsedDelivery) || parsedDelivery < 0) {
+        throw new Error("Valid non-negative deliveryCharge is required.");
+    }
+
+    const parsedCod =
+        codCharge !== undefined && codCharge !== null && codCharge !== ""
+            ? Number(codCharge)
+            : Number(order.codCharge);
+
+    if (!Number.isFinite(parsedCod) || parsedCod < 0) {
+        throw new Error("Valid non-negative codCharge is required.");
+    }
+
+    const roundedDelivery = Math.round(parsedDelivery * 100) / 100;
+    const roundedCod = Math.round(parsedCod * 100) / 100;
+    const totalAmount = Math.round((roundedDelivery + roundedCod) * 100) / 100;
+
+    const updatedOrder = await prisma.order.update({
+        where: { id: orderId },
+        data: {
+            deliveryCharge: roundedDelivery,
+            codCharge: roundedCod,
+            totalAmount
+        }
+    });
+
+    const auditRemark =
+        remarks && remarks.trim()
+            ? `Admin Price Override (₹${totalAmount.toFixed(2)}): ${remarks.trim()}`
+            : `Admin Price Override updated total from ₹${Number(order.totalAmount).toFixed(
+                  2
+              )} to ₹${totalAmount.toFixed(2)}`;
+
+    await prisma.trackingHistory.create({
+        data: {
+            orderId,
+            status: order.status,
+            updatedById: adminId,
+            remarks: auditRemark
+        }
+    });
+
+    return updatedOrder;
 };

@@ -8,7 +8,8 @@ import {
     getOrderById,
     estimateOrderCharges,
     assignAgent,
-    updateOrderStatus
+    updateOrderStatus,
+    updateOrderPrice
 } from "../controllers/order.controller.js";
 
 const router = express.Router();
@@ -31,6 +32,12 @@ router.patch(
     "/:id/status",
     authorize("ADMIN"),
     updateOrderStatus
+);
+
+router.patch(
+    "/:id/price",
+    authorize("ADMIN"),
+    updateOrderPrice
 );
 
 export default router;

@@ -217,3 +217,67 @@ export const getAgentNotifications = async (req, res) => {
     return res.status(500).json({ success: false, message: "Internal server error." });
   }
 };
+
+export const updateAgentLocation = async (req, res) => {
+  try {
+    const latitude = Number(req.body.latitude);
+    const longitude = Number(req.body.longitude);
+    const orderId = req.body.orderId ? Number(req.body.orderId) : null;
+
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid latitude and longitude are required."
+      });
+    }
+
+    const agentProfile = await prisma.agentProfile.findUnique({
+      where: { userId: req.user.id }
+    });
+
+    if (!agentProfile) {
+      return res.status(404).json({
+        success: false,
+        message: "Agent profile not found."
+      });
+    }
+
+    const now = new Date();
+    const location = await prisma.agentLocation.upsert({
+      where: { agentId: agentProfile.id },
+      update: {
+        latitude,
+        longitude,
+        lastSeen: now
+      },
+      create: {
+        agentId: agentProfile.id,
+        latitude,
+        longitude,
+        lastSeen: now
+      }
+    });
+
+    if (!req.app.locals.realGpsAgents) {
+      req.app.locals.realGpsAgents = new Map();
+    }
+    req.app.locals.realGpsAgents.set(agentProfile.id, Date.now());
+
+    const io = req.app.get("io");
+    if (io) {
+      io.emit("agent:location", {
+        agentId: req.user.id,
+        orderId,
+        latitude,
+        longitude,
+        isLiveGps: true,
+        lastSeen: now
+      });
+    }
+
+    return res.status(200).json({ success: true, data: location });
+  } catch (error) {
+    console.error("updateAgentLocation error:", error);
+    return res.status(500).json({ success: false, message: "Internal server error." });
+  }
+};

@@ -4,7 +4,8 @@ import {
     getOrderByIdService,
     estimateOrderChargesService,
     assignAgentService,
-    updateOrderStatusService
+    updateOrderStatusService,
+    updateOrderPriceService
 } from "../services/order.service.js";
 
 export const createOrder = async (req, res) => {
@@ -13,7 +14,8 @@ export const createOrder = async (req, res) => {
 
         const order = await createOrderService(
             req.body,
-            req.user.id
+            req.user.id,
+            req.user.role
         );
 
         const io = req.app.get("io");
@@ -214,6 +216,36 @@ export const estimateOrderCharges = async (req, res) => {
         res.status(200).json({
             success: true,
             data: estimate
+        });
+    } catch (err) {
+        res.status(400).json({
+            success: false,
+            message: err.message
+        });
+    }
+};
+
+export const updateOrderPrice = async (req, res) => {
+    try {
+        const order = await updateOrderPriceService(
+            Number(req.params.id),
+            req.body,
+            req.user.id
+        );
+
+        const io = req.app.get("io");
+        if (io) {
+            io.emit("order:status", {
+                orderId: order.id,
+                status: order.status,
+                totalAmount: order.totalAmount
+            });
+        }
+
+        res.json({
+            success: true,
+            message: "Order pricing updated successfully.",
+            data: order
         });
     } catch (err) {
         res.status(400).json({

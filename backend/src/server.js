@@ -54,6 +54,12 @@ setInterval(async () => {
       const agentProfile = order.assignedAgent?.agentProfile;
       if (!agentProfile) continue;
 
+      // Skip simulation if a real mobile device sent live GPS for this agent within the last 30s
+      const lastRealGpsAt = app.locals.realGpsAgents?.get(agentProfile.id) || 0;
+      if (Date.now() - lastRealGpsAt < 30000) {
+        continue;
+      }
+
       // Find pickup and drop areas to get coordinates
       const pickupArea = await prisma.area.findFirst({
         where: { pincode: order.pickupPincode }

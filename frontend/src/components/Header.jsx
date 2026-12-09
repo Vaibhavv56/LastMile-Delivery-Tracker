@@ -62,7 +62,7 @@ export default function Header({
       case "zones":
         return "Zones & Areas";
       case "rates":
-        return "Rate Cards";
+        return "AI Pricing";
       case "cod":
         return "COD Charges";
       case "tracking":

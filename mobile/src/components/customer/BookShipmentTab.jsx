@@ -1,0 +1,1018 @@
+import React, { useState, useEffect, useRef } from "react";
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+  Modal,
+  Alert,
+  ActivityIndicator,
+} from "react-native";
+import { PlusCircle, ChevronDown, Check, LocateFixed } from "lucide-react-native";
+import { api } from "../../utils/api";
+import {
+  getCurrentGpsCoordinates,
+  reverseGeocodeCoords,
+} from "../../utils/location";
+
+const PAYMENT_OPTIONS = [
+  { value: "PREPAID", label: "Prepaid (Cards/UPI)" },
+  { value: "COD", label: "Cash on Delivery (COD)" },
+];
+
+const ORDER_TYPE_OPTIONS = [
+  { value: "B2C", label: "B2C Retail Delivery" },
+  { value: "B2B", label: "B2B Corporate Dispatch" },
+];
+
+export default function BookShipmentTab({
+  theme,
+  user,
+  geoapifyKey,
+  onOrderCreated,
+}) {
+  const [bookingForm, setBookingForm] = useState({
+    pickupAddress: "",
+    dropAddress: "",
+    actualWeight: "1.0",
+    lengthCm: "10",
+    widthCm: "10",
+    heightCm: "10",
+    paymentType: "PREPAID",
+    orderType: "B2C",
+  });
+
+  const [pickupCoords, setPickupCoords] = useState(null);
+  const [dropCoords, setDropCoords] = useState(null);
+  const [pricingEstimate, setPricingEstimate] = useState(null);
+  const [estimating, setEstimating] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const [pickupSuggestions, setPickupSuggestions] = useState([]);
+  const [dropSuggestions, setDropSuggestions] = useState([]);
+  const [showPickupSuggestions, setShowPickupSuggestions] = useState(false);
+  const [showDropSuggestions, setShowDropSuggestions] = useState(false);
+
+  const [pickerModal, setPickerModal] = useState(null); // "payment" | "orderType" | null
+  const [locatingType, setLocatingType] = useState(null); // "pickup" | "drop" | null
+
+  const pickupDebounce = useRef(null);
+  const dropDebounce = useRef(null);
+
+  const effectiveKey =
+    geoapifyKey ||
+    process.env.EXPO_PUBLIC_GEOAPIFY_API_KEY ||
+    "";
+
+  const fetchSuggestions = async (text, type) => {
+    if (!text || text.length < 3 || !effectiveKey) {
+      if (type === "pickup") setPickupSuggestions([]);
+      else setDropSuggestions([]);
+      return;
+    }
+
+    try {
+      const url = `https://api.geoapify.com/v1/geocode/autocomplete?text=${encodeURIComponent(
+        text
+      )}&filter=countrycode:in&limit=5&apiKey=${effectiveKey}`;
+      const res = await fetch(url);
+      const data = await res.json();
+      if (data && data.features) {
+        const list = data.features.map((f) => ({
+          formatted: f.properties.formatted,
+          lat: f.properties.lat,
+          lon: f.properties.lon,
+        }));
+        if (type === "pickup") {
+          setPickupSuggestions(list);
+          setShowPickupSuggestions(true);
+        } else {
+          setDropSuggestions(list);
+          setShowDropSuggestions(true);
+        }
+      }
+    } catch (err) {
+      console.error("Autocomplete failed:", err);
+    }
+  };
+
+  const handleAddressChange = (text, type) => {
+    if (type === "pickup") {
+      setBookingForm((prev) => ({ ...prev, pickupAddress: text }));
+      setPickupCoords(null);
+      if (pickupDebounce.current) clearTimeout(pickupDebounce.current);
+      pickupDebounce.current = setTimeout(() => fetchSuggestions(text, "pickup"), 250);
+    } else {
+      setBookingForm((prev) => ({ ...prev, dropAddress: text }));
+      setDropCoords(null);
+      if (dropDebounce.current) clearTimeout(dropDebounce.current);
+      dropDebounce.current = setTimeout(() => fetchSuggestions(text, "drop"), 250);
+    }
+  };
+
+  const handleSelectSuggestion = (suggestion, type) => {
+    if (type === "pickup") {
+      setBookingForm((prev) => ({ ...prev, pickupAddress: suggestion.formatted }));
+      setPickupCoords({
+        lat: suggestion.lat,
+        lng: suggestion.lon,
+        name: suggestion.formatted,
+      });
+      setPickupSuggestions([]);
+      setShowPickupSuggestions(false);
+    } else {
+      setBookingForm((prev) => ({ ...prev, dropAddress: suggestion.formatted }));
+      setDropCoords({
+        lat: suggestion.lat,
+        lng: suggestion.lon,
+        name: suggestion.formatted,
+      });
+      setDropSuggestions([]);
+      setShowDropSuggestions(false);
+    }
+  };
+
+  const handleUseCurrentGps = async (type) => {
+    try {
+      setLocatingType(type);
+      const coords = await getCurrentGpsCoordinates();
+      const address = await reverseGeocodeCoords(
+        coords.latitude,
+        coords.longitude,
+        effectiveKey
+      );
+
+      if (type === "pickup") {
+        setBookingForm((prev) => ({ ...prev, pickupAddress: address }));
+        setPickupCoords({
+          lat: coords.latitude,
+          lng: coords.longitude,
+          name: address,
+          fromGps: true,
+        });
+        setPickupSuggestions([]);
+        setShowPickupSuggestions(false);
+      } else {
+        setBookingForm((prev) => ({ ...prev, dropAddress: address }));
+        setDropCoords({
+          lat: coords.latitude,
+          lng: coords.longitude,
+          name: address,
+          fromGps: true,
+        });
+        setDropSuggestions([]);
+        setShowDropSuggestions(false);
+      }
+    } catch (err) {
+      Alert.alert(
+        "GPS Location Unavailable",
+        err.message || "Could not retrieve your current GPS location."
+      );
+    } finally {
+      setLocatingType(null);
+    }
+  };
+
+  const recalculatePricingEstimates = async () => {
+    if (!bookingForm.pickupAddress.trim() || !bookingForm.dropAddress.trim()) {
+      Alert.alert("Missing Addresses", "Please enter both Pickup and Drop Addresses first.");
+      return;
+    }
+
+    try {
+      setEstimating(true);
+      setPricingEstimate(null);
+      const res = await api.estimateOrderCharges({
+        pickupAddress: bookingForm.pickupAddress.trim(),
+        dropAddress: bookingForm.dropAddress.trim(),
+        pickupLat: pickupCoords?.lat,
+        pickupLng: pickupCoords?.lng,
+        dropLat: dropCoords?.lat,
+        dropLng: dropCoords?.lng,
+        actualWeight: Number(bookingForm.actualWeight) || 1,
+        lengthCm: Number(bookingForm.lengthCm) || 10,
+        widthCm: Number(bookingForm.widthCm) || 10,
+        heightCm: Number(bookingForm.heightCm) || 10,
+        paymentType: bookingForm.paymentType,
+        orderType: bookingForm.orderType,
+      });
+
+      if (res.success) {
+        setPricingEstimate(res.data);
+      } else {
+        setPricingEstimate({ error: res.message || "Failed to estimate pricing." });
+      }
+    } catch (err) {
+      setPricingEstimate({
+        error: err.message || "This routing is outside our active operational zones.",
+      });
+    } finally {
+      setEstimating(false);
+    }
+  };
+
+  // Auto-recalculate when weight/dimensions/modes change after an initial estimate
+  useEffect(() => {
+    if (pricingEstimate && !pricingEstimate.error) {
+      api
+        .estimateOrderCharges({
+          pickupAddress: bookingForm.pickupAddress.trim(),
+          dropAddress: bookingForm.dropAddress.trim(),
+          pickupLat: pickupCoords?.lat,
+          pickupLng: pickupCoords?.lng,
+          dropLat: dropCoords?.lat,
+          dropLng: dropCoords?.lng,
+          actualWeight: Number(bookingForm.actualWeight) || 1,
+          lengthCm: Number(bookingForm.lengthCm) || 10,
+          widthCm: Number(bookingForm.widthCm) || 10,
+          heightCm: Number(bookingForm.heightCm) || 10,
+          paymentType: bookingForm.paymentType,
+          orderType: bookingForm.orderType,
+        })
+        .then((res) => {
+          if (res.success) setPricingEstimate(res.data);
+        })
+        .catch((err) => {
+          setPricingEstimate({ error: err.message });
+        });
+    }
+  }, [
+    bookingForm.actualWeight,
+    bookingForm.lengthCm,
+    bookingForm.widthCm,
+    bookingForm.heightCm,
+    bookingForm.paymentType,
+    bookingForm.orderType,
+  ]);
+
+  const handleConfirmBooking = async () => {
+    if (!bookingForm.pickupAddress.trim() || !bookingForm.dropAddress.trim()) {
+      Alert.alert("Missing Addresses", "Please fill in both pickup and drop addresses.");
+      return;
+    }
+    if (pricingEstimate?.error) {
+      Alert.alert("Cannot Create Order", pricingEstimate.error);
+      return;
+    }
+
+    let currentEstimate = pricingEstimate;
+    if (!currentEstimate) {
+      try {
+        setSubmitting(true);
+        const res = await api.estimateOrderCharges({
+          pickupAddress: bookingForm.pickupAddress.trim(),
+          dropAddress: bookingForm.dropAddress.trim(),
+          pickupLat: pickupCoords?.lat,
+          pickupLng: pickupCoords?.lng,
+          dropLat: dropCoords?.lat,
+          dropLng: dropCoords?.lng,
+          actualWeight: Number(bookingForm.actualWeight) || 1,
+          lengthCm: Number(bookingForm.lengthCm) || 10,
+          widthCm: Number(bookingForm.widthCm) || 10,
+          heightCm: Number(bookingForm.heightCm) || 10,
+          paymentType: bookingForm.paymentType,
+          orderType: bookingForm.orderType,
+        });
+        if (res.success) {
+          currentEstimate = res.data;
+          setPricingEstimate(res.data);
+        } else {
+          Alert.alert("Error", res.message || "Failed to calculate shipment costs.");
+          setSubmitting(false);
+          return;
+        }
+      } catch (err) {
+        Alert.alert(
+          "Zone Error",
+          err.message || "Addresses are outside our active operational zones."
+        );
+        setSubmitting(false);
+        return;
+      }
+    }
+
+    try {
+      setSubmitting(true);
+      const res = await api.createOrder({
+        customerId: user.id,
+        pickupAddress: bookingForm.pickupAddress.trim(),
+        dropAddress: bookingForm.dropAddress.trim(),
+        pickupLat: pickupCoords?.lat,
+        pickupLng: pickupCoords?.lng,
+        dropLat: dropCoords?.lat,
+        dropLng: dropCoords?.lng,
+        actualWeight: Number(bookingForm.actualWeight) || 1,
+        lengthCm: Number(bookingForm.lengthCm) || 10,
+        widthCm: Number(bookingForm.widthCm) || 10,
+        heightCm: Number(bookingForm.heightCm) || 10,
+        paymentType: bookingForm.paymentType,
+        orderType: bookingForm.orderType,
+        totalAmount: Number(currentEstimate?.totalAmount || 0),
+      });
+
+      if (res.success) {
+        setBookingForm({
+          pickupAddress: "",
+          dropAddress: "",
+          actualWeight: "1.0",
+          lengthCm: "10",
+          widthCm: "10",
+          heightCm: "10",
+          paymentType: "PREPAID",
+          orderType: "B2C",
+        });
+        setPickupCoords(null);
+        setDropCoords(null);
+        setPricingEstimate(null);
+        onOrderCreated(res.data.id);
+      }
+    } catch (err) {
+      Alert.alert("Booking Failed", err.message || "Failed to book shipment.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const selectedPaymentLabel =
+    PAYMENT_OPTIONS.find((p) => p.value === bookingForm.paymentType)?.label ||
+    bookingForm.paymentType;
+  const selectedOrderTypeLabel =
+    ORDER_TYPE_OPTIONS.find((t) => t.value === bookingForm.orderType)?.label ||
+    bookingForm.orderType;
+
+  return (
+    <View
+      style={[
+        styles.card,
+        { backgroundColor: theme.bgCard, borderColor: theme.border },
+      ]}
+    >
+      <View style={styles.cardHeader}>
+        <PlusCircle size={18} color={theme.primary} />
+        <Text style={[styles.cardTitle, { color: theme.primary }]}>
+          Book Courier Shipment
+        </Text>
+      </View>
+
+      <View style={styles.form}>
+        {/* Pickup Full Address */}
+        <View style={[styles.formGroup, { zIndex: 20 }]}>
+          <View style={styles.labelRow}>
+            <Text style={[styles.label, { color: theme.textSecondary, marginBottom: 0 }]}>
+              Pickup Full Address *
+            </Text>
+            <TouchableOpacity
+              style={[
+                styles.gpsBtn,
+                { backgroundColor: theme.bgApp, borderColor: theme.border },
+              ]}
+              onPress={() => handleUseCurrentGps("pickup")}
+              disabled={locatingType === "pickup"}
+            >
+              {locatingType === "pickup" ? (
+                <ActivityIndicator size="small" color={theme.primary} />
+              ) : (
+                <>
+                  <LocateFixed size={12} color={theme.primary} />
+                  <Text style={[styles.gpsBtnText, { color: theme.primary }]}>
+                    Use GPS
+                  </Text>
+                </>
+              )}
+            </TouchableOpacity>
+          </View>
+          <TextInput
+            style={[
+              styles.input,
+              {
+                backgroundColor: theme.bgCard,
+                borderColor: theme.border,
+                color: theme.textPrimary,
+              },
+            ]}
+            placeholder="Enter city and detailed pickup street address..."
+            placeholderTextColor={theme.textMuted}
+            value={bookingForm.pickupAddress}
+            onChangeText={(val) => handleAddressChange(val, "pickup")}
+            onFocus={() => {
+              if (pickupSuggestions.length > 0) setShowPickupSuggestions(true);
+            }}
+          />
+          {pickupCoords?.fromGps && (
+            <Text style={{ fontSize: 10, color: theme.success, fontWeight: "700", marginTop: 4 }}>
+              GPS pinned: {pickupCoords.lat.toFixed(5)}, {pickupCoords.lng.toFixed(5)}
+            </Text>
+          )}
+          {showPickupSuggestions && pickupSuggestions.length > 0 && (
+            <View
+              style={[
+                styles.suggestionsBox,
+                {
+                  backgroundColor: theme.bgCard,
+                  borderColor: theme.border,
+                },
+              ]}
+            >
+              {pickupSuggestions.map((s, idx) => (
+                <TouchableOpacity
+                  key={idx}
+                  style={[
+                    styles.suggestionItem,
+                    idx < pickupSuggestions.length - 1 && {
+                      borderBottomWidth: 1,
+                      borderBottomColor: theme.border,
+                    },
+                  ]}
+                  onPress={() => handleSelectSuggestion(s, "pickup")}
+                >
+                  <Text style={[styles.suggestionText, { color: theme.textPrimary }]}>
+                    {s.formatted}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
+        </View>
+
+        {/* Drop Full Address */}
+        <View style={[styles.formGroup, { zIndex: 10 }]}>
+          <View style={styles.labelRow}>
+            <Text style={[styles.label, { color: theme.textSecondary, marginBottom: 0 }]}>
+              Drop Full Address *
+            </Text>
+            <TouchableOpacity
+              style={[
+                styles.gpsBtn,
+                { backgroundColor: theme.bgApp, borderColor: theme.border },
+              ]}
+              onPress={() => handleUseCurrentGps("drop")}
+              disabled={locatingType === "drop"}
+            >
+              {locatingType === "drop" ? (
+                <ActivityIndicator size="small" color={theme.primary} />
+              ) : (
+                <>
+                  <LocateFixed size={12} color={theme.primary} />
+                  <Text style={[styles.gpsBtnText, { color: theme.primary }]}>
+                    Use GPS
+                  </Text>
+                </>
+              )}
+            </TouchableOpacity>
+          </View>
+          <TextInput
+            style={[
+              styles.input,
+              {
+                backgroundColor: theme.bgCard,
+                borderColor: theme.border,
+                color: theme.textPrimary,
+              },
+            ]}
+            placeholder="Enter city and detailed destination drop address..."
+            placeholderTextColor={theme.textMuted}
+            value={bookingForm.dropAddress}
+            onChangeText={(val) => handleAddressChange(val, "drop")}
+            onFocus={() => {
+              if (dropSuggestions.length > 0) setShowDropSuggestions(true);
+            }}
+          />
+          {dropCoords?.fromGps && (
+            <Text style={{ fontSize: 10, color: theme.success, fontWeight: "700", marginTop: 4 }}>
+              GPS pinned: {dropCoords.lat.toFixed(5)}, {dropCoords.lng.toFixed(5)}
+            </Text>
+          )}
+          {showDropSuggestions && dropSuggestions.length > 0 && (
+            <View
+              style={[
+                styles.suggestionsBox,
+                {
+                  backgroundColor: theme.bgCard,
+                  borderColor: theme.border,
+                },
+              ]}
+            >
+              {dropSuggestions.map((s, idx) => (
+                <TouchableOpacity
+                  key={idx}
+                  style={[
+                    styles.suggestionItem,
+                    idx < dropSuggestions.length - 1 && {
+                      borderBottomWidth: 1,
+                      borderBottomColor: theme.border,
+                    },
+                  ]}
+                  onPress={() => handleSelectSuggestion(s, "drop")}
+                >
+                  <Text style={[styles.suggestionText, { color: theme.textPrimary }]}>
+                    {s.formatted}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
+        </View>
+
+        {/* Weight & Dimensions 4-col grid */}
+        <View style={styles.row4}>
+          <View style={styles.col4}>
+            <Text style={[styles.label, { color: theme.textSecondary }]}>
+              Weight (Kg)*
+            </Text>
+            <TextInput
+              style={[
+                styles.input,
+                {
+                  backgroundColor: theme.bgCard,
+                  borderColor: theme.border,
+                  color: theme.textPrimary,
+                },
+              ]}
+              keyboardType="decimal-pad"
+              value={bookingForm.actualWeight}
+              onChangeText={(v) => setBookingForm({ ...bookingForm, actualWeight: v })}
+            />
+          </View>
+          <View style={styles.col4}>
+            <Text style={[styles.label, { color: theme.textSecondary }]}>L (cm)</Text>
+            <TextInput
+              style={[
+                styles.input,
+                {
+                  backgroundColor: theme.bgCard,
+                  borderColor: theme.border,
+                  color: theme.textPrimary,
+                },
+              ]}
+              keyboardType="numeric"
+              value={bookingForm.lengthCm}
+              onChangeText={(v) => setBookingForm({ ...bookingForm, lengthCm: v })}
+            />
+          </View>
+          <View style={styles.col4}>
+            <Text style={[styles.label, { color: theme.textSecondary }]}>W (cm)</Text>
+            <TextInput
+              style={[
+                styles.input,
+                {
+                  backgroundColor: theme.bgCard,
+                  borderColor: theme.border,
+                  color: theme.textPrimary,
+                },
+              ]}
+              keyboardType="numeric"
+              value={bookingForm.widthCm}
+              onChangeText={(v) => setBookingForm({ ...bookingForm, widthCm: v })}
+            />
+          </View>
+          <View style={styles.col4}>
+            <Text style={[styles.label, { color: theme.textSecondary }]}>H (cm)</Text>
+            <TextInput
+              style={[
+                styles.input,
+                {
+                  backgroundColor: theme.bgCard,
+                  borderColor: theme.border,
+                  color: theme.textPrimary,
+                },
+              ]}
+              keyboardType="numeric"
+              value={bookingForm.heightCm}
+              onChangeText={(v) => setBookingForm({ ...bookingForm, heightCm: v })}
+            />
+          </View>
+        </View>
+
+        {/* Payment Mode & Consignment Type 2-col */}
+        <View style={styles.row2}>
+          <View style={styles.col2}>
+            <Text style={[styles.label, { color: theme.textSecondary }]}>
+              Payment Mode
+            </Text>
+            <TouchableOpacity
+              style={[
+                styles.selectBtn,
+                {
+                  backgroundColor: theme.bgCard,
+                  borderColor: theme.border,
+                },
+              ]}
+              onPress={() => setPickerModal("payment")}
+            >
+              <Text
+                style={[styles.selectText, { color: theme.textPrimary }]}
+                numberOfLines={1}
+              >
+                {selectedPaymentLabel}
+              </Text>
+              <ChevronDown size={15} color={theme.textMuted} />
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.col2}>
+            <Text style={[styles.label, { color: theme.textSecondary }]}>
+              Consignment Type
+            </Text>
+            <TouchableOpacity
+              style={[
+                styles.selectBtn,
+                {
+                  backgroundColor: theme.bgCard,
+                  borderColor: theme.border,
+                },
+              ]}
+              onPress={() => setPickerModal("orderType")}
+            >
+              <Text
+                style={[styles.selectText, { color: theme.textPrimary }]}
+                numberOfLines={1}
+              >
+                {selectedOrderTypeLabel}
+              </Text>
+              <ChevronDown size={15} color={theme.textMuted} />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* Estimation Box */}
+        {pricingEstimate && (
+          <View
+            style={[
+              styles.estimateBox,
+              {
+                backgroundColor: theme.bgApp,
+                borderColor: theme.border,
+              },
+            ]}
+          >
+            {pricingEstimate.error ? (
+              <Text style={{ color: theme.status.FAILED.dot, fontWeight: "600", fontSize: 12 }}>
+                {pricingEstimate.error}
+              </Text>
+            ) : (
+              <View style={{ gap: 6 }}>
+                <View style={styles.estRow}>
+                  <Text style={{ color: theme.textMuted, fontSize: 12 }}>
+                    Billing Weight:
+                  </Text>
+                  <Text style={{ color: theme.textPrimary, fontWeight: "700", fontSize: 12 }}>
+                    {pricingEstimate.billable} Kg (Volumetric: {pricingEstimate.volumetric} Kg)
+                  </Text>
+                </View>
+                <View style={styles.estRow}>
+                  <Text style={{ color: theme.textMuted, fontSize: 12 }}>
+                    Delivery Charge:
+                  </Text>
+                  <Text style={{ color: theme.textPrimary, fontWeight: "700", fontSize: 12 }}>
+                    ₹{pricingEstimate.deliveryCharge}
+                  </Text>
+                </View>
+                {pricingEstimate.aiPricing?.aiUsed && (
+                  <View
+                    style={{
+                      padding: 8,
+                      borderRadius: 6,
+                      backgroundColor: theme.bgCard,
+                      borderWidth: 1,
+                      borderColor: theme.border,
+                      gap: 4,
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: "800", color: theme.primary }}>
+                      AI Pricing ({pricingEstimate.aiPricing.telemetry?.distanceKm} km •{" "}
+                      {pricingEstimate.aiPricing.telemetry?.trafficLevel} Traffic •{" "}
+                      {pricingEstimate.aiPricing.telemetry?.sizeCategory})
+                    </Text>
+                    {pricingEstimate.aiPricing.factorBreakdown && (
+                      <Text style={{ fontSize: 10, color: theme.textMuted }}>
+                        Base ₹{pricingEstimate.aiPricing.factorBreakdown.baseZoneCharge} | Dist ₹
+                        {pricingEstimate.aiPricing.factorBreakdown.distanceAdjustment} | Traffic ₹
+                        {pricingEstimate.aiPricing.factorBreakdown.trafficSurcharge} | Size ₹
+                        {pricingEstimate.aiPricing.factorBreakdown.sizeWeightHandling} | Demand ₹
+                        {pricingEstimate.aiPricing.factorBreakdown.demandSurge} | Fuel ₹
+                        {pricingEstimate.aiPricing.factorBreakdown.fuelOpsSurcharge}
+                      </Text>
+                    )}
+                    {!!pricingEstimate.aiPricing.reasoningSummary && (
+                      <Text style={{ fontSize: 10, color: theme.textMuted, fontStyle: "italic" }}>
+                        {pricingEstimate.aiPricing.reasoningSummary}
+                      </Text>
+                    )}
+                  </View>
+                )}
+                <View style={styles.estRow}>
+                  <Text style={{ color: theme.textMuted, fontSize: 12 }}>
+                    COD Surcharge:
+                  </Text>
+                  <Text style={{ color: theme.textPrimary, fontWeight: "700", fontSize: 12 }}>
+                    ₹{pricingEstimate.codCharge}
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.estRow,
+                    styles.estTotalRow,
+                    { borderTopColor: theme.border },
+                  ]}
+                >
+                  <Text style={{ color: theme.textPrimary, fontWeight: "800", fontSize: 13 }}>
+                    Total Cost Estimate:
+                  </Text>
+                  <Text style={{ color: theme.primary, fontWeight: "900", fontSize: 14 }}>
+                    ₹{pricingEstimate.totalAmount}
+                  </Text>
+                </View>
+              </View>
+            )}
+          </View>
+        )}
+
+        {/* Action Buttons */}
+        <View style={styles.btnRow}>
+          <TouchableOpacity
+            style={[
+              styles.btn,
+              {
+                backgroundColor: theme.bgApp,
+                borderColor: theme.border,
+                borderWidth: 1,
+                opacity:
+                  estimating || !bookingForm.pickupAddress || !bookingForm.dropAddress
+                    ? 0.6
+                    : 1,
+              },
+            ]}
+            onPress={recalculatePricingEstimates}
+            disabled={
+              estimating || !bookingForm.pickupAddress || !bookingForm.dropAddress
+            }
+            activeOpacity={0.8}
+          >
+            {estimating ? (
+              <ActivityIndicator size="small" color={theme.textSecondary} />
+            ) : (
+              <Text style={[styles.btnText, { color: theme.textSecondary }]}>
+                Calculate Delivery Cost
+              </Text>
+            )}
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.btn,
+              {
+                backgroundColor: theme.primary,
+                opacity:
+                  submitting ||
+                  !bookingForm.pickupAddress ||
+                  !bookingForm.dropAddress ||
+                  !!pricingEstimate?.error
+                    ? 0.6
+                    : 1,
+              },
+            ]}
+            onPress={handleConfirmBooking}
+            disabled={
+              submitting ||
+              !bookingForm.pickupAddress ||
+              !bookingForm.dropAddress ||
+              !!pricingEstimate?.error
+            }
+            activeOpacity={0.85}
+          >
+            {submitting ? (
+              <ActivityIndicator size="small" color={theme.textActiveItem} />
+            ) : (
+              <Text style={[styles.btnText, { color: theme.textActiveItem }]}>
+                Confirm Booking
+              </Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* Dropdown Picker Modal */}
+      <Modal
+        visible={!!pickerModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPickerModal(null)}
+      >
+        <TouchableOpacity
+          style={styles.modalBackdrop}
+          activeOpacity={1}
+          onPress={() => setPickerModal(null)}
+        >
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: theme.bgCard, borderColor: theme.border },
+            ]}
+          >
+            <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
+              {pickerModal === "payment" ? "Select Payment Mode" : "Select Consignment Type"}
+            </Text>
+            {(pickerModal === "payment" ? PAYMENT_OPTIONS : ORDER_TYPE_OPTIONS).map((opt) => {
+              const isSelected =
+                pickerModal === "payment"
+                  ? bookingForm.paymentType === opt.value
+                  : bookingForm.orderType === opt.value;
+              return (
+                <TouchableOpacity
+                  key={opt.value}
+                  style={[
+                    styles.modalOption,
+                    { borderBottomColor: theme.border },
+                    isSelected && { backgroundColor: theme.primaryLight },
+                  ]}
+                  onPress={() => {
+                    if (pickerModal === "payment") {
+                      setBookingForm((prev) => ({ ...prev, paymentType: opt.value }));
+                    } else {
+                      setBookingForm((prev) => ({ ...prev, orderType: opt.value }));
+                    }
+                    setPickerModal(null);
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: theme.textPrimary,
+                      fontWeight: isSelected ? "700" : "500",
+                      fontSize: 14,
+                    }}
+                  >
+                    {opt.label}
+                  </Text>
+                  {isSelected && <Check size={16} color={theme.primary} />}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </TouchableOpacity>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    padding: 20,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  cardHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 18,
+  },
+  cardTitle: {
+    fontSize: 15,
+    fontWeight: "800",
+  },
+  form: {
+    gap: 14,
+  },
+  formGroup: {
+    position: "relative",
+  },
+  label: {
+    fontSize: 12,
+    fontWeight: "700",
+    marginBottom: 6,
+  },
+  labelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 6,
+  },
+  gpsBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 4,
+    borderWidth: 1,
+  },
+  gpsBtnText: {
+    fontSize: 10,
+    fontWeight: "700",
+  },
+  input: {
+    width: "100%",
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 4,
+    borderWidth: 1,
+    fontSize: 13,
+  },
+  suggestionsBox: {
+    marginTop: 4,
+    borderWidth: 1,
+    borderRadius: 4,
+    maxHeight: 200,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  suggestionItem: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  suggestionText: {
+    fontSize: 12,
+  },
+  row4: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  col4: {
+    flex: 1,
+  },
+  row2: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  col2: {
+    flex: 1,
+  },
+  selectBtn: {
+    height: 40,
+    paddingHorizontal: 10,
+    borderRadius: 4,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 6,
+  },
+  selectText: {
+    fontSize: 12,
+    flex: 1,
+  },
+  estimateBox: {
+    padding: 14,
+    borderRadius: 4,
+    borderWidth: 1,
+  },
+  estRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  estTotalRow: {
+    borderTopWidth: 1,
+    paddingTop: 8,
+    marginTop: 4,
+  },
+  btnRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 6,
+  },
+  btn: {
+    flex: 1,
+    height: 42,
+    borderRadius: 4,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 8,
+  },
+  btnText: {
+    fontSize: 12,
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(15, 23, 42, 0.55)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+  },
+  modalCard: {
+    width: "100%",
+    maxWidth: 360,
+    borderRadius: 8,
+    borderWidth: 1,
+    overflow: "hidden",
+  },
+  modalTitle: {
+    fontSize: 14,
+    fontWeight: "800",
+    padding: 16,
+  },
+  modalOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+  },
+});

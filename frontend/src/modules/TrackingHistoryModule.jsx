@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { api } from "../utils/api";
 import { io } from "socket.io-client";
+import { createTileLayer } from "../utils/mapTiles";
 
 // WebSockets connection URL derived from API base URL
 const apiBaseUrl = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
@@ -584,12 +585,8 @@ export default function TrackingHistoryModule() {
 
     mapInstanceRef.current = map;
 
-    // Dark Map theme for Logistics Operations Centers (CARTO Dark Matter)
-    window.L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-      attribution: '© OpenStreetMap contributors © CARTO',
-      subdomains: 'abcd',
-      maxZoom: 20
-    }).addTo(map);
+    // Dark Map theme for Logistics Operations Centers (Geoapify dark-matter / CARTO dark_all / OSM fallback)
+    createTileLayer(window.L, "dark").addTo(map);
 
     polygonsGroupRef.current = window.L.layerGroup().addTo(map);
     areasGroupRef.current = window.L.layerGroup().addTo(map);
