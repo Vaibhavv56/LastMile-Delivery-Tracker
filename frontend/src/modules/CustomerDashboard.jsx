@@ -3,6 +3,8 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { api } from "../utils/api";
 import { createTileLayer } from "../utils/mapTiles";
+import { fetchMapAddressSuggestions } from "../utils/addressAndVision";
+import LiveCameraDimensionScanner from "../components/LiveCameraDimensionScanner";
 import {
   TrendingUp,
   Package,
@@ -28,7 +30,9 @@ import {
   CheckCircle2,
   AlertTriangle,
   RotateCcw,
-  BookOpen
+  BookOpen,
+  Camera,
+  Sparkles
 } from "lucide-react";
 
 // Predefined Localized Grid Polygons for Maharashtra Cities
@@ -452,6 +456,9 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
   const [dropSuggestions, setDropSuggestions] = useState([]);
   const [showPickupSuggestions, setShowPickupSuggestions] = useState(false);
   const [showDropSuggestions, setShowDropSuggestions] = useState(false);
+  const [parcelPreview, setParcelPreview] = useState(null);
+  const [cameraScannerOpen, setCameraScannerOpen] = useState(false);
+  const [visionResult, setVisionResult] = useState(null);
 
   // Profile forms
   const [profileForm, setProfileForm] = useState({
@@ -730,28 +737,15 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
     }
   };
   const fetchSuggestions = async (text, type) => {
-    if (!text || text.length < 3 || !geoapifyKey) {
+    if (!text || text.length < 3) {
       if (type === "pickup") setPickupSuggestions([]);
       else setDropSuggestions([]);
       return;
     }
 
-    try {
-      const url = `https://api.geoapify.com/v1/geocode/autocomplete?text=${encodeURIComponent(text)}&filter=countrycode:in&limit=5&apiKey=${geoapifyKey}`;
-      const res = await fetch(url);
-      const data = await res.json();
-      if (data && data.features) {
-        const list = data.features.map(f => ({
-          formatted: f.properties.formatted,
-          lat: f.properties.lat,
-          lon: f.properties.lon
-        }));
-        if (type === "pickup") setPickupSuggestions(list);
-        else setDropSuggestions(list);
-      }
-    } catch (err) {
-      console.error("Autocomplete failed:", err);
-    }
+    const list = await fetchMapAddressSuggestions(text, geoapifyKey);
+    if (type === "pickup") setPickupSuggestions(list);
+    else setDropSuggestions(list);
   };
 
   const handleSelectSuggestion = (suggestion, type) => {
@@ -766,6 +760,24 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
       setDropSuggestions([]);
       setShowDropSuggestions(false);
     }
+  };
+
+  const handleCameraDimensionsDetected = (data) => {
+    setCameraScannerOpen(false);
+    setParcelPreview(data.snapshotDataUrl || null);
+    setVisionResult(data);
+    setBookingForm((prev) => ({
+      ...prev,
+      lengthCm: String(data.lengthCm),
+      widthCm: String(data.widthCm),
+      heightCm: String(data.heightCm),
+      actualWeight: String(data.estimatedWeightKg ?? prev.actualWeight),
+    }));
+  };
+
+  const clearParcelImage = () => {
+    setParcelPreview(null);
+    setVisionResult(null);
   };
 
   const recalculatePricingEstimates = async () => {
@@ -873,6 +885,10 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
       alert("Please fill in both pickup and drop addresses.");
       return;
     }
+    if (!pickupCoords?.lat || !pickupCoords?.lng || !dropCoords?.lat || !dropCoords?.lng) {
+      alert("Please select accurate Pickup and Drop addresses from the map suggestions (or set a pin on the map) before booking.");
+      return;
+    }
     if (pricingEstimate?.error) {
       alert("Cannot create order: " + pricingEstimate.error);
       return;
@@ -948,6 +964,7 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
         setPickupCoords(null);
         setDropCoords(null);
         setPricingEstimate(null);
+        clearParcelImage();
         setSelectedOrderId(res.data.id);
         setActiveTab("track");
         loadCustomerData();
@@ -1285,16 +1302,22 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
                 <form onSubmit={handleBookShipmentSubmit} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
                   
                   <div className="form-group" style={{ position: "relative" }}>
-                    <label className="form-label">Pickup Full Address *</label>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                      <label className="form-label" style={{ marginBottom: 0 }}>Pickup Full Address *</label>
+                      <span style={{ fontSize: "0.68rem", fontWeight: "700", color: pickupCoords?.lat ? "var(--status-delivered)" : "var(--status-pending)" }}>
+                        {pickupCoords?.lat ? "✓ Verified on Map" : "Select from map suggestions"}
+                      </span>
+                    </div>
                     <input
                       type="text"
                       className="form-input"
                       required
-                      placeholder="Enter city and detailed pickup street address..."
+                      placeholder="Type street/area and select a verified map address..."
                       value={bookingForm.pickupAddress}
                       onChange={(e) => {
                         const val = e.target.value;
                         setBookingForm({ ...bookingForm, pickupAddress: val });
+                        setPickupCoords(null);
                         fetchSuggestions(val, "pickup");
                         setShowPickupSuggestions(true);
                       }}
@@ -1341,16 +1364,22 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
                   </div>
 
                   <div className="form-group" style={{ position: "relative" }}>
-                    <label className="form-label">Drop Full Address *</label>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                      <label className="form-label" style={{ marginBottom: 0 }}>Drop Full Address *</label>
+                      <span style={{ fontSize: "0.68rem", fontWeight: "700", color: dropCoords?.lat ? "var(--status-delivered)" : "var(--status-pending)" }}>
+                        {dropCoords?.lat ? "✓ Verified on Map" : "Select from map suggestions"}
+                      </span>
+                    </div>
                     <input
                       type="text"
                       className="form-input"
                       required
-                      placeholder="Enter city and detailed destination drop address..."
+                      placeholder="Type street/area and select a verified map address..."
                       value={bookingForm.dropAddress}
                       onChange={(e) => {
                         const val = e.target.value;
                         setBookingForm({ ...bookingForm, dropAddress: val });
+                        setDropCoords(null);
                         fetchSuggestions(val, "drop");
                         setShowDropSuggestions(true);
                       }}
@@ -1395,6 +1424,64 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
                       </div>
                     )}
                   </div>
+
+                  {/* Optional Real-Time Live Camera Dimension Detection */}
+                  <div style={{ padding: "12px", border: "1px dashed var(--border)", borderRadius: "var(--radius-sm)", backgroundColor: "var(--bg-app)" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "0.78rem", fontWeight: "700" }}>
+                        <Camera size={15} className="text-primary" />
+                        <span>Live Camera Dimension Scanner (Optional)</span>
+                      </div>
+                      <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          style={{ padding: "5px 10px", fontSize: "0.72rem" }}
+                          onClick={() => setCameraScannerOpen(true)}
+                        >
+                          <Camera size={13} /> {visionResult ? "Re-Scan via Camera" : "Scan via Camera"}
+                        </button>
+                        {parcelPreview && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ padding: "5px 8px", fontSize: "0.7rem" }}
+                            onClick={clearParcelImage}
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {(parcelPreview || visionResult) && (
+                      <div style={{ display: "flex", gap: "10px", alignItems: "center", marginTop: "8px" }}>
+                        {parcelPreview && (
+                          <img
+                            src={parcelPreview}
+                            alt="Scanned parcel frame"
+                            style={{ width: "54px", height: "54px", objectFit: "cover", borderRadius: "6px", border: "1px solid var(--border)" }}
+                          />
+                        )}
+                        {visionResult && (
+                          <div style={{ fontSize: "0.72rem", flex: 1 }}>
+                            <div style={{ fontWeight: "700", color: "var(--primary)", display: "flex", alignItems: "center", gap: "4px" }}>
+                              <Sparkles size={12} /> {visionResult.packageType} • {visionResult.lengthCm}×{visionResult.widthCm}×{visionResult.heightCm} cm ({visionResult.confidence} confidence)
+                            </div>
+                            <div style={{ color: "var(--text-muted)", marginTop: "2px" }}>
+                              {visionResult.reasoning}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <LiveCameraDimensionScanner
+                    isOpen={cameraScannerOpen}
+                    onClose={() => setCameraScannerOpen(false)}
+                    onDetected={handleCameraDimensionsDetected}
+                  />
 
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "10px" }}>
                     <div className="form-group">

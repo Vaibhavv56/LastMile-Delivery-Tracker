@@ -231,6 +231,20 @@ export const api = {
     return handleResponse(response);
   },
 
+  detectOrderDimensions: async ({
+    imageBase64,
+    mimeType = "image/jpeg",
+    notes = "",
+    strictLiveCheck = false,
+  }) => {
+    const response = await fetch(`${API_BASE_URL}/orders/detect-dimensions`, {
+      method: "POST",
+      headers: getHeaders(),
+      body: JSON.stringify({ imageBase64, mimeType, notes, strictLiveCheck }),
+    });
+    return handleResponse(response);
+  },
+
   assignAgent: async (orderId, agentId) => {
     const response = await fetch(`${API_BASE_URL}/orders/${orderId}/assign-agent`, {
       method: "PATCH",

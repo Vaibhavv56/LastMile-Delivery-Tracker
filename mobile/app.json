@@ -27,6 +27,12 @@
         {
           "locationWhenInUsePermission": "Allow LastMile Logistics to access your GPS location for pickup addresses and live delivery tracking."
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow LastMile Logistics to use the camera to scan parcel dimensions in real time."
+        }
       ]
     ]
   }

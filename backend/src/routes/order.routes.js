@@ -9,7 +9,8 @@ import {
     estimateOrderCharges,
     assignAgent,
     updateOrderStatus,
-    updateOrderPrice
+    updateOrderPrice,
+    detectOrderDimensions
 } from "../controllers/order.controller.js";
 
 const router = express.Router();
@@ -18,6 +19,7 @@ router.use(protect);
 
 router.post("/", authorize("ADMIN", "CUSTOMER"), createOrder);
 router.post("/estimate", authorize("ADMIN", "CUSTOMER"), estimateOrderCharges);
+router.post("/detect-dimensions", authorize("ADMIN", "CUSTOMER"), detectOrderDimensions);
 
 router.get("/", authorize("ADMIN", "CUSTOMER"), getAllOrders);
 router.get("/:id", authorize("ADMIN", "CUSTOMER"), getOrderById);

@@ -9,6 +9,7 @@ import {
   StyleSheet,
   Alert,
   ActivityIndicator,
+  Image,
 } from "react-native";
 import {
   Search,
@@ -28,10 +29,13 @@ import {
   Truck,
   Sparkles,
   Edit2,
+  Camera,
 } from "lucide-react-native";
 import { api } from "../../utils/api";
 import StatusBadge from "../StatusBadge";
 import { SelectField, SelectPickerModal } from "../SelectPickerModal";
+import { fetchMapAddressSuggestions } from "../../utils/addressAndVision";
+import LiveCameraDimensionModal from "../LiveCameraDimensionModal";
 
 const TRACK_STEPS = [
   { label: "Order Created", key: "PENDING" },
@@ -98,6 +102,14 @@ export default function AdminOrdersModule({
   const [priceForm, setPriceForm] = useState({ deliveryCharge: "", codCharge: "", remarks: "" });
   const [adminQuote, setAdminQuote] = useState(null);
   const [estimatingQuote, setEstimatingQuote] = useState(false);
+  const [geoapifyKey, setGeoapifyKey] = useState("");
+  const [pickupCoords, setPickupCoords] = useState(null);
+  const [dropCoords, setDropCoords] = useState(null);
+  const [pickupSuggestions, setPickupSuggestions] = useState([]);
+  const [dropSuggestions, setDropSuggestions] = useState([]);
+  const [parcelImageUri, setParcelImageUri] = useState(null);
+  const [cameraScannerOpen, setCameraScannerOpen] = useState(false);
+  const [visionResult, setVisionResult] = useState(null);
 
   const [newOrder, setNewOrder] = useState({
     customerId: prefilledCustomerId ? String(prefilledCustomerId) : "",
@@ -140,16 +152,18 @@ export default function AdminOrdersModule({
 
   async function loadDropdowns() {
     try {
-      const [custRes, zonesRes, areasRes, agentsRes] = await Promise.all([
+      const [custRes, zonesRes, areasRes, agentsRes, configRes] = await Promise.all([
         api.getCustomers(),
         api.getZones(),
         api.getAreas(),
         api.getAgents(),
+        api.getConfig().catch(() => ({ success: false })),
       ]);
       if (custRes.success) setCustomers(custRes.data);
       if (zonesRes.success) setZones(zonesRes.data);
       if (areasRes.success) setAreas(areasRes.data);
       if (agentsRes.success) setAgents(agentsRes.data);
+      if (configRes?.success && configRes.geoapifyApiKey) setGeoapifyKey(configRes.geoapifyApiKey);
     } catch (err) {
       console.error("Error loading dropdowns:", err);
     }
@@ -205,6 +219,11 @@ export default function AdminOrdersModule({
       return;
     }
 
+    if (!pickupCoords?.lat || !pickupCoords?.lng || !dropCoords?.lat || !dropCoords?.lng) {
+      setErrorMessage("Please select verified Pickup and Drop addresses from map suggestions.");
+      return;
+    }
+
     try {
       const res = await api.createOrder({
         customerId: Number(newOrder.customerId),
@@ -212,6 +231,10 @@ export default function AdminOrdersModule({
         dropAreaId: Number(newOrder.dropAreaId),
         pickupAddress: newOrder.pickupAddress.trim(),
         dropAddress: newOrder.dropAddress.trim(),
+        pickupLat: pickupCoords.lat,
+        pickupLng: pickupCoords.lng,
+        dropLat: dropCoords.lat,
+        dropLng: dropCoords.lng,
         lengthCm: Number(newOrder.lengthCm),
         widthCm: Number(newOrder.widthCm),
         heightCm: Number(newOrder.heightCm),
@@ -229,6 +252,12 @@ export default function AdminOrdersModule({
       if (res.success) {
         setCreateFormOpen(false);
         setAdminQuote(null);
+        setPickupCoords(null);
+        setDropCoords(null);
+        setPickupSuggestions([]);
+        setDropSuggestions([]);
+        setParcelImageUri(null);
+        setVisionResult(null);
         setNewOrder({
           customerId: "",
           pickupAreaId: "",
@@ -249,6 +278,45 @@ export default function AdminOrdersModule({
     } catch (err) {
       setErrorMessage(err.message || "Failed to create order.");
     }
+  };
+
+  const handleAdminAddressChange = async (value, type) => {
+    if (type === "pickup") {
+      setNewOrder((prev) => ({ ...prev, pickupAddress: value }));
+      setPickupCoords(null);
+      const list = await fetchMapAddressSuggestions(value, geoapifyKey);
+      setPickupSuggestions(list);
+    } else {
+      setNewOrder((prev) => ({ ...prev, dropAddress: value }));
+      setDropCoords(null);
+      const list = await fetchMapAddressSuggestions(value, geoapifyKey);
+      setDropSuggestions(list);
+    }
+  };
+
+  const handleSelectAdminSuggestion = (s, type) => {
+    if (type === "pickup") {
+      setNewOrder((prev) => ({ ...prev, pickupAddress: s.formatted }));
+      setPickupCoords({ lat: s.lat, lng: s.lon });
+      setPickupSuggestions([]);
+    } else {
+      setNewOrder((prev) => ({ ...prev, dropAddress: s.formatted }));
+      setDropCoords({ lat: s.lat, lng: s.lon });
+      setDropSuggestions([]);
+    }
+  };
+
+  const handleAdminCameraDetected = (data) => {
+    setCameraScannerOpen(false);
+    setParcelImageUri(data.snapshotUri || null);
+    setVisionResult(data);
+    setNewOrder((prev) => ({
+      ...prev,
+      lengthCm: String(data.lengthCm),
+      widthCm: String(data.widthCm),
+      heightCm: String(data.heightCm),
+      actualWeight: prev.actualWeight || String(data.estimatedWeightKg),
+    }));
   };
 
   const handleCalculateAdminQuote = async () => {
@@ -1478,36 +1546,111 @@ export default function AdminOrdersModule({
               </View>
 
               <View>
-                <Text style={[styles.label, { color: theme.textSecondary }]}>
-                  Detailed Pickup Address *
-                </Text>
+                <View style={styles.rowBetween}>
+                  <Text style={[styles.label, { color: theme.textSecondary }]}>
+                    Detailed Pickup Address *
+                  </Text>
+                  <Text style={{ fontSize: 10, fontWeight: "700", color: pickupCoords?.lat ? "#10b981" : theme.status.PENDING.dot }}>
+                    {pickupCoords?.lat ? "✓ Verified on Map" : "Select map suggestion"}
+                  </Text>
+                </View>
                 <TextInput
                   style={[
                     styles.input,
                     { backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary },
                   ]}
-                  placeholder="Enter house no, street name, landmarks"
+                  placeholder="Type street/area and select map suggestion..."
                   placeholderTextColor={theme.textMuted}
                   value={newOrder.pickupAddress}
-                  onChangeText={(v) => setNewOrder({ ...newOrder, pickupAddress: v })}
+                  onChangeText={(v) => handleAdminAddressChange(v, "pickup")}
                 />
+                {pickupSuggestions.length > 0 && (
+                  <View style={{ borderWidth: 1, borderColor: theme.border, borderRadius: 4, backgroundColor: theme.bgCard, marginTop: 4 }}>
+                    {pickupSuggestions.map((s, idx) => (
+                      <TouchableOpacity
+                        key={idx}
+                        style={{ padding: 8, borderBottomWidth: idx === pickupSuggestions.length - 1 ? 0 : 1, borderBottomColor: theme.border }}
+                        onPress={() => handleSelectAdminSuggestion(s, "pickup")}
+                      >
+                        <Text style={{ fontSize: 11, color: theme.textPrimary }}>{s.formatted}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
               </View>
 
               <View>
-                <Text style={[styles.label, { color: theme.textSecondary }]}>
-                  Detailed Drop Address *
-                </Text>
+                <View style={styles.rowBetween}>
+                  <Text style={[styles.label, { color: theme.textSecondary }]}>
+                    Detailed Drop Address *
+                  </Text>
+                  <Text style={{ fontSize: 10, fontWeight: "700", color: dropCoords?.lat ? "#10b981" : theme.status.PENDING.dot }}>
+                    {dropCoords?.lat ? "✓ Verified on Map" : "Select map suggestion"}
+                  </Text>
+                </View>
                 <TextInput
                   style={[
                     styles.input,
                     { backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary },
                   ]}
-                  placeholder="Enter house no, street name, landmarks"
+                  placeholder="Type street/area and select map suggestion..."
                   placeholderTextColor={theme.textMuted}
                   value={newOrder.dropAddress}
-                  onChangeText={(v) => setNewOrder({ ...newOrder, dropAddress: v })}
+                  onChangeText={(v) => handleAdminAddressChange(v, "drop")}
                 />
+                {dropSuggestions.length > 0 && (
+                  <View style={{ borderWidth: 1, borderColor: theme.border, borderRadius: 4, backgroundColor: theme.bgCard, marginTop: 4 }}>
+                    {dropSuggestions.map((s, idx) => (
+                      <TouchableOpacity
+                        key={idx}
+                        style={{ padding: 8, borderBottomWidth: idx === dropSuggestions.length - 1 ? 0 : 1, borderBottomColor: theme.border }}
+                        onPress={() => handleSelectAdminSuggestion(s, "drop")}
+                      >
+                        <Text style={{ fontSize: 11, color: theme.textPrimary }}>{s.formatted}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
               </View>
+
+              <View style={[styles.subBox, { backgroundColor: theme.bgApp, borderColor: theme.border, gap: 6 }]}>
+                <View style={styles.rowBetween}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                    <Camera size={13} color={theme.primary} />
+                    <Text style={{ fontSize: 11, fontWeight: "700", color: theme.textPrimary }}>
+                      Live Camera Scanner (Optional)
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    style={[styles.smallBtn, { backgroundColor: theme.bgCard, borderColor: theme.border, flexDirection: "row", alignItems: "center", gap: 4 }]}
+                    onPress={() => setCameraScannerOpen(true)}
+                  >
+                    <Camera size={11} color={theme.primary} />
+                    <Text style={{ fontSize: 10, fontWeight: "700", color: theme.primary }}>
+                      {visionResult ? "Re-Scan" : "Scan via Camera"}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+                {(parcelImageUri || visionResult) && (
+                  <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+                    {parcelImageUri && (
+                      <Image source={{ uri: parcelImageUri }} style={{ width: 42, height: 42, borderRadius: 4 }} />
+                    )}
+                    {visionResult && (
+                      <Text style={{ fontSize: 10, color: theme.primary, fontWeight: "700", flex: 1 }}>
+                        {visionResult.packageType}: {visionResult.lengthCm}×{visionResult.widthCm}×{visionResult.heightCm} cm ({visionResult.confidence})
+                      </Text>
+                    )}
+                  </View>
+                )}
+              </View>
+
+              <LiveCameraDimensionModal
+                visible={cameraScannerOpen}
+                theme={theme}
+                onClose={() => setCameraScannerOpen(false)}
+                onDetected={handleAdminCameraDetected}
+              />
 
               <View style={styles.row2}>
                 <View style={{ flex: 1 }}>

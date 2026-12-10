@@ -7,6 +7,7 @@ import {
     updateOrderStatusService,
     updateOrderPriceService
 } from "../services/order.service.js";
+import { detectParcelDimensionsFromImage } from "../services/visionDimension.service.js";
 
 export const createOrder = async (req, res) => {
 
@@ -216,6 +217,22 @@ export const estimateOrderCharges = async (req, res) => {
         res.status(200).json({
             success: true,
             data: estimate
+        });
+    } catch (err) {
+        res.status(400).json({
+            success: false,
+            message: err.message
+        });
+    }
+};
+
+export const detectOrderDimensions = async (req, res) => {
+    try {
+        const result = await detectParcelDimensionsFromImage(req.body || {});
+        res.json({
+            success: true,
+            message: "Parcel dimensions detected successfully.",
+            data: result
         });
     } catch (err) {
         res.status(400).json({

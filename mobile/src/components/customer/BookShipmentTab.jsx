@@ -8,13 +8,16 @@ import {
   Modal,
   Alert,
   ActivityIndicator,
+  Image,
 } from "react-native";
-import { PlusCircle, ChevronDown, Check, LocateFixed } from "lucide-react-native";
+import { PlusCircle, ChevronDown, Check, LocateFixed, Camera, Sparkles } from "lucide-react-native";
 import { api } from "../../utils/api";
 import {
   getCurrentGpsCoordinates,
   reverseGeocodeCoords,
 } from "../../utils/location";
+import { fetchMapAddressSuggestions } from "../../utils/addressAndVision";
+import LiveCameraDimensionModal from "../LiveCameraDimensionModal";
 
 const PAYMENT_OPTIONS = [
   { value: "PREPAID", label: "Prepaid (Cards/UPI)" },
@@ -56,6 +59,9 @@ export default function BookShipmentTab({
 
   const [pickerModal, setPickerModal] = useState(null); // "payment" | "orderType" | null
   const [locatingType, setLocatingType] = useState(null); // "pickup" | "drop" | null
+  const [parcelImageUri, setParcelImageUri] = useState(null);
+  const [cameraScannerOpen, setCameraScannerOpen] = useState(false);
+  const [visionResult, setVisionResult] = useState(null);
 
   const pickupDebounce = useRef(null);
   const dropDebounce = useRef(null);
@@ -66,35 +72,33 @@ export default function BookShipmentTab({
     "";
 
   const fetchSuggestions = async (text, type) => {
-    if (!text || text.length < 3 || !effectiveKey) {
+    if (!text || text.length < 3) {
       if (type === "pickup") setPickupSuggestions([]);
       else setDropSuggestions([]);
       return;
     }
 
-    try {
-      const url = `https://api.geoapify.com/v1/geocode/autocomplete?text=${encodeURIComponent(
-        text
-      )}&filter=countrycode:in&limit=5&apiKey=${effectiveKey}`;
-      const res = await fetch(url);
-      const data = await res.json();
-      if (data && data.features) {
-        const list = data.features.map((f) => ({
-          formatted: f.properties.formatted,
-          lat: f.properties.lat,
-          lon: f.properties.lon,
-        }));
-        if (type === "pickup") {
-          setPickupSuggestions(list);
-          setShowPickupSuggestions(true);
-        } else {
-          setDropSuggestions(list);
-          setShowDropSuggestions(true);
-        }
-      }
-    } catch (err) {
-      console.error("Autocomplete failed:", err);
+    const list = await fetchMapAddressSuggestions(text, effectiveKey);
+    if (type === "pickup") {
+      setPickupSuggestions(list);
+      setShowPickupSuggestions(list.length > 0);
+    } else {
+      setDropSuggestions(list);
+      setShowDropSuggestions(list.length > 0);
     }
+  };
+
+  const handleCameraDimensionsDetected = (data) => {
+    setCameraScannerOpen(false);
+    setParcelImageUri(data.snapshotUri || null);
+    setVisionResult(data);
+    setBookingForm((prev) => ({
+      ...prev,
+      lengthCm: String(data.lengthCm),
+      widthCm: String(data.widthCm),
+      heightCm: String(data.heightCm),
+      actualWeight: String(data.estimatedWeightKg ?? prev.actualWeight),
+    }));
   };
 
   const handleAddressChange = (text, type) => {
@@ -251,6 +255,13 @@ export default function BookShipmentTab({
       Alert.alert("Missing Addresses", "Please fill in both pickup and drop addresses.");
       return;
     }
+    if (!pickupCoords?.lat || !pickupCoords?.lng || !dropCoords?.lat || !dropCoords?.lng) {
+      Alert.alert(
+        "Verify Map Addresses",
+        "Please select accurate Pickup and Drop addresses from map suggestions (or Use GPS) so addresses are verified."
+      );
+      return;
+    }
     if (pricingEstimate?.error) {
       Alert.alert("Cannot Create Order", pricingEstimate.error);
       return;
@@ -325,6 +336,8 @@ export default function BookShipmentTab({
         setPickupCoords(null);
         setDropCoords(null);
         setPricingEstimate(null);
+        setParcelImageUri(null);
+        setVisionResult(null);
         onOrderCreated(res.data.id);
       }
     } catch (err) {
@@ -399,9 +412,13 @@ export default function BookShipmentTab({
               if (pickupSuggestions.length > 0) setShowPickupSuggestions(true);
             }}
           />
-          {pickupCoords?.fromGps && (
+          {pickupCoords?.lat ? (
             <Text style={{ fontSize: 10, color: theme.success, fontWeight: "700", marginTop: 4 }}>
-              GPS pinned: {pickupCoords.lat.toFixed(5)}, {pickupCoords.lng.toFixed(5)}
+              ✓ Verified on Map ({pickupCoords.lat.toFixed(4)}, {pickupCoords.lng.toFixed(4)})
+            </Text>
+          ) : (
+            <Text style={{ fontSize: 10, color: theme.status.PENDING.dot, fontWeight: "600", marginTop: 4 }}>
+              Type street/area and select from map suggestions or Use GPS
             </Text>
           )}
           {showPickupSuggestions && pickupSuggestions.length > 0 && (
@@ -478,9 +495,13 @@ export default function BookShipmentTab({
               if (dropSuggestions.length > 0) setShowDropSuggestions(true);
             }}
           />
-          {dropCoords?.fromGps && (
+          {dropCoords?.lat ? (
             <Text style={{ fontSize: 10, color: theme.success, fontWeight: "700", marginTop: 4 }}>
-              GPS pinned: {dropCoords.lat.toFixed(5)}, {dropCoords.lng.toFixed(5)}
+              ✓ Verified on Map ({dropCoords.lat.toFixed(4)}, {dropCoords.lng.toFixed(4)})
+            </Text>
+          ) : (
+            <Text style={{ fontSize: 10, color: theme.status.PENDING.dot, fontWeight: "600", marginTop: 4 }}>
+              Type street/area and select from map suggestions or Use GPS
             </Text>
           )}
           {showDropSuggestions && dropSuggestions.length > 0 && (
@@ -513,6 +534,79 @@ export default function BookShipmentTab({
             </View>
           )}
         </View>
+
+        {/* Optional Real-Time Camera Dimension Scanner */}
+        <View
+          style={{
+            padding: 10,
+            borderRadius: 6,
+            borderWidth: 1,
+            borderStyle: "dashed",
+            borderColor: theme.border,
+            backgroundColor: theme.bgApp,
+            gap: 8,
+          }}
+        >
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Camera size={14} color={theme.primary} />
+              <Text style={{ fontSize: 12, fontWeight: "700", color: theme.textPrimary }}>
+                Live Camera Scanner (Optional)
+              </Text>
+            </View>
+            <View style={{ flexDirection: "row", gap: 6 }}>
+              <TouchableOpacity
+                style={[styles.gpsBtn, { backgroundColor: theme.bgCard, borderColor: theme.border }]}
+                onPress={() => setCameraScannerOpen(true)}
+              >
+                <Camera size={12} color={theme.primary} />
+                <Text style={[styles.gpsBtnText, { color: theme.primary }]}>
+                  {visionResult ? "Re-Scan" : "Scan via Camera"}
+                </Text>
+              </TouchableOpacity>
+              {parcelImageUri && (
+                <TouchableOpacity
+                  style={[styles.gpsBtn, { backgroundColor: theme.bgCard, borderColor: theme.border }]}
+                  onPress={() => {
+                    setParcelImageUri(null);
+                    setVisionResult(null);
+                  }}
+                >
+                  <Text style={[styles.gpsBtnText, { color: theme.textSecondary }]}>Clear</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+
+          {(parcelImageUri || visionResult) && (
+            <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+              {parcelImageUri && (
+                <Image
+                  source={{ uri: parcelImageUri }}
+                  style={{ width: 46, height: 46, borderRadius: 4, borderWidth: 1, borderColor: theme.border }}
+                />
+              )}
+              {visionResult && (
+                <View style={{ flex: 1 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                    <Sparkles size={11} color={theme.primary} />
+                    <Text style={{ fontSize: 11, fontWeight: "800", color: theme.primary }}>
+                      {visionResult.packageType} • {visionResult.lengthCm}×{visionResult.widthCm}×{visionResult.heightCm} cm ({visionResult.confidence})
+                    </Text>
+                  </View>
+                  <Text style={{ fontSize: 10, color: theme.textMuted }}>{visionResult.reasoning}</Text>
+                </View>
+              )}
+            </View>
+          )}
+        </View>
+
+        <LiveCameraDimensionModal
+          visible={cameraScannerOpen}
+          theme={theme}
+          onClose={() => setCameraScannerOpen(false)}
+          onDetected={handleCameraDimensionsDetected}
+        />
 
         {/* Weight & Dimensions 4-col grid */}
         <View style={styles.row4}>

@@ -23,9 +23,12 @@ import {
   CheckCircle2,
   User,
   Edit2,
-  Sparkles
+  Sparkles,
+  Camera
 } from "lucide-react";
 import { api } from "../utils/api";
+import { fetchMapAddressSuggestions } from "../utils/addressAndVision";
+import LiveCameraDimensionScanner from "../components/LiveCameraDimensionScanner";
 
 export default function OrdersModule({
   searchQuery,
@@ -63,6 +66,16 @@ export default function OrdersModule({
   const [priceForm, setPriceForm] = useState({ deliveryCharge: "", codCharge: "", remarks: "" });
   const [adminQuote, setAdminQuote] = useState(null);
   const [estimatingQuote, setEstimatingQuote] = useState(false);
+  const [geoapifyKey, setGeoapifyKey] = useState("");
+  const [pickupCoords, setPickupCoords] = useState(null);
+  const [dropCoords, setDropCoords] = useState(null);
+  const [pickupSuggestions, setPickupSuggestions] = useState([]);
+  const [dropSuggestions, setDropSuggestions] = useState([]);
+  const [showPickupSuggestions, setShowPickupSuggestions] = useState(false);
+  const [showDropSuggestions, setShowDropSuggestions] = useState(false);
+  const [parcelPreview, setParcelPreview] = useState(null);
+  const [cameraScannerOpen, setCameraScannerOpen] = useState(false);
+  const [visionResult, setVisionResult] = useState(null);
 
   // Forms state
   const [newOrder, setNewOrder] = useState({
@@ -95,16 +108,18 @@ export default function OrdersModule({
 
   async function loadDropdowns() {
     try {
-      const [custRes, zonesRes, areasRes, agentsRes] = await Promise.all([
+      const [custRes, zonesRes, areasRes, agentsRes, configRes] = await Promise.all([
         api.getCustomers(),
         api.getZones(),
         api.getAreas(),
         api.getAgents(),
+        api.getConfig().catch(() => ({ success: false })),
       ]);
       if (custRes.success) setCustomers(custRes.data);
       if (zonesRes.success) setZones(zonesRes.data);
       if (areasRes.success) setAreas(areasRes.data);
       if (agentsRes.success) setAgents(agentsRes.data);
+      if (configRes?.success && configRes.geoapifyApiKey) setGeoapifyKey(configRes.geoapifyApiKey);
     } catch (err) {
       console.error("Error loading dropdown data:", err);
     }
@@ -168,12 +183,21 @@ export default function OrdersModule({
         return;
       }
 
+      if (!pickupCoords?.lat || !pickupCoords?.lng || !dropCoords?.lat || !dropCoords?.lng) {
+        setErrorMessage("Please select accurate Pickup and Drop addresses from map suggestions.");
+        return;
+      }
+
       const payload = {
         customerId: Number(newOrder.customerId),
         pickupAreaId: Number(newOrder.pickupAreaId),
         dropAreaId: Number(newOrder.dropAreaId),
         pickupAddress: newOrder.pickupAddress,
         dropAddress: newOrder.dropAddress,
+        pickupLat: pickupCoords.lat,
+        pickupLng: pickupCoords.lng,
+        dropLat: dropCoords.lat,
+        dropLng: dropCoords.lng,
         lengthCm: Number(newOrder.lengthCm),
         widthCm: Number(newOrder.widthCm),
         heightCm: Number(newOrder.heightCm),
@@ -192,6 +216,10 @@ export default function OrdersModule({
       if (res.success) {
         setCreateFormOpen(false);
         setAdminQuote(null);
+        setPickupCoords(null);
+        setDropCoords(null);
+        setParcelPreview(null);
+        setVisionResult(null);
         setNewOrder({
           customerId: "",
           pickupAreaId: "",
@@ -214,6 +242,57 @@ export default function OrdersModule({
     }
   };
 
+  const handleAdminAddressChange = async (value, type) => {
+    if (type === "pickup") {
+      setNewOrder((prev) => ({ ...prev, pickupAddress: value }));
+      setPickupCoords(null);
+      if (value.trim().length < 3) {
+        setPickupSuggestions([]);
+        return;
+      }
+      const list = await fetchMapAddressSuggestions(value, geoapifyKey);
+      setPickupSuggestions(list);
+      setShowPickupSuggestions(true);
+    } else {
+      setNewOrder((prev) => ({ ...prev, dropAddress: value }));
+      setDropCoords(null);
+      if (value.trim().length < 3) {
+        setDropSuggestions([]);
+        return;
+      }
+      const list = await fetchMapAddressSuggestions(value, geoapifyKey);
+      setDropSuggestions(list);
+      setShowDropSuggestions(true);
+    }
+  };
+
+  const handleSelectAdminSuggestion = (suggestion, type) => {
+    if (type === "pickup") {
+      setNewOrder((prev) => ({ ...prev, pickupAddress: suggestion.formatted }));
+      setPickupCoords({ lat: suggestion.lat, lng: suggestion.lon });
+      setPickupSuggestions([]);
+      setShowPickupSuggestions(false);
+    } else {
+      setNewOrder((prev) => ({ ...prev, dropAddress: suggestion.formatted }));
+      setDropCoords({ lat: suggestion.lat, lng: suggestion.lon });
+      setDropSuggestions([]);
+      setShowDropSuggestions(false);
+    }
+  };
+
+  const handleAdminCameraDetected = (data) => {
+    setCameraScannerOpen(false);
+    setParcelPreview(data.snapshotDataUrl || null);
+    setVisionResult(data);
+    setNewOrder((prev) => ({
+      ...prev,
+      lengthCm: String(data.lengthCm),
+      widthCm: String(data.widthCm),
+      heightCm: String(data.heightCm),
+      actualWeight: prev.actualWeight || String(data.estimatedWeightKg),
+    }));
+  };
+
   const handleCalculateAdminQuote = async () => {
     setErrorMessage("");
     if (
@@ -234,6 +313,10 @@ export default function OrdersModule({
         dropAreaId: Number(newOrder.dropAreaId),
         pickupAddress: newOrder.pickupAddress,
         dropAddress: newOrder.dropAddress,
+        pickupLat: pickupCoords?.lat,
+        pickupLng: pickupCoords?.lng,
+        dropLat: dropCoords?.lat,
+        dropLng: dropCoords?.lng,
         lengthCm: Number(newOrder.lengthCm),
         widthCm: Number(newOrder.widthCm),
         heightCm: Number(newOrder.heightCm),
@@ -1051,29 +1134,120 @@ export default function OrdersModule({
                   </div>
                 </div>
 
-                <div className="form-group">
-                  <label className="form-label">Detailed Pickup Address *</label>
+                <div className="form-group" style={{ position: "relative" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                    <label className="form-label" style={{ marginBottom: 0 }}>Detailed Pickup Address *</label>
+                    <span style={{ fontSize: "0.7rem", fontWeight: "700", color: pickupCoords?.lat ? "var(--status-delivered)" : "var(--status-pending)" }}>
+                      {pickupCoords?.lat ? "✓ Verified on Map" : "Pick from map suggestions"}
+                    </span>
+                  </div>
                   <input
                     type="text"
                     className="form-input"
-                    placeholder="Enter house no, street name, landmarks"
+                    placeholder="Type street/landmark and select map suggestion..."
                     value={newOrder.pickupAddress}
-                    onChange={(e) => setNewOrder({ ...newOrder, pickupAddress: e.target.value })}
+                    onChange={(e) => handleAdminAddressChange(e.target.value, "pickup")}
+                    onFocus={() => setShowPickupSuggestions(true)}
+                    onBlur={() => setTimeout(() => setShowPickupSuggestions(false), 200)}
                     required
                   />
+                  {showPickupSuggestions && pickupSuggestions.length > 0 && (
+                    <div style={{ position: "absolute", top: "100%", left: 0, right: 0, backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", zIndex: 1000, maxHeight: "170px", overflowY: "auto", boxShadow: "0 4px 12px rgba(0,0,0,0.12)" }}>
+                      {pickupSuggestions.map((s, idx) => (
+                        <div
+                          key={idx}
+                          onMouseDown={() => handleSelectAdminSuggestion(s, "pickup")}
+                          style={{ padding: "8px 10px", cursor: "pointer", fontSize: "0.76rem", borderBottom: idx === pickupSuggestions.length - 1 ? "none" : "1px solid var(--border)" }}
+                        >
+                          {s.formatted}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
-                <div className="form-group">
-                  <label className="form-label">Detailed Drop Address *</label>
+                <div className="form-group" style={{ position: "relative" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                    <label className="form-label" style={{ marginBottom: 0 }}>Detailed Drop Address *</label>
+                    <span style={{ fontSize: "0.7rem", fontWeight: "700", color: dropCoords?.lat ? "var(--status-delivered)" : "var(--status-pending)" }}>
+                      {dropCoords?.lat ? "✓ Verified on Map" : "Pick from map suggestions"}
+                    </span>
+                  </div>
                   <input
                     type="text"
                     className="form-input"
-                    placeholder="Enter house no, street name, landmarks"
+                    placeholder="Type street/landmark and select map suggestion..."
                     value={newOrder.dropAddress}
-                    onChange={(e) => setNewOrder({ ...newOrder, dropAddress: e.target.value })}
+                    onChange={(e) => handleAdminAddressChange(e.target.value, "drop")}
+                    onFocus={() => setShowDropSuggestions(true)}
+                    onBlur={() => setTimeout(() => setShowDropSuggestions(false), 200)}
                     required
                   />
+                  {showDropSuggestions && dropSuggestions.length > 0 && (
+                    <div style={{ position: "absolute", top: "100%", left: 0, right: 0, backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", zIndex: 1000, maxHeight: "170px", overflowY: "auto", boxShadow: "0 4px 12px rgba(0,0,0,0.12)" }}>
+                      {dropSuggestions.map((s, idx) => (
+                        <div
+                          key={idx}
+                          onMouseDown={() => handleSelectAdminSuggestion(s, "drop")}
+                          style={{ padding: "8px 10px", cursor: "pointer", fontSize: "0.76rem", borderBottom: idx === dropSuggestions.length - 1 ? "none" : "1px solid var(--border)" }}
+                        >
+                          {s.formatted}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
+
+                {/* Optional Real-Time Live Camera Dimension Detection */}
+                <div style={{ padding: "12px", border: "1px dashed var(--border)", borderRadius: "var(--radius-sm)", backgroundColor: "var(--bg-app)", marginBottom: "14px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "0.78rem", fontWeight: "700" }}>
+                      <Camera size={15} className="text-primary" />
+                      <span>Live Camera Dimension Scanner (Optional)</span>
+                    </div>
+                    <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        style={{ padding: "4px 10px", fontSize: "0.72rem" }}
+                        onClick={() => setCameraScannerOpen(true)}
+                      >
+                        <Camera size={13} /> {visionResult ? "Re-Scan via Camera" : "Scan via Camera"}
+                      </button>
+                      {parcelPreview && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          style={{ padding: "4px 8px", fontSize: "0.7rem" }}
+                          onClick={() => { setParcelPreview(null); setVisionResult(null); }}
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {(parcelPreview || visionResult) && (
+                    <div style={{ display: "flex", gap: "10px", alignItems: "center", marginTop: "8px" }}>
+                      {parcelPreview && (
+                        <img src={parcelPreview} alt="Scanned parcel" style={{ width: "48px", height: "48px", objectFit: "cover", borderRadius: "6px", border: "1px solid var(--border)" }} />
+                      )}
+                      {visionResult && (
+                        <div style={{ fontSize: "0.72rem", flex: 1 }}>
+                          <div style={{ fontWeight: "700", color: "var(--primary)" }}>
+                            {visionResult.packageType} • {visionResult.lengthCm}×{visionResult.widthCm}×{visionResult.heightCm} cm ({visionResult.confidence})
+                          </div>
+                          <div style={{ color: "var(--text-muted)" }}>{visionResult.reasoning}</div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <LiveCameraDimensionScanner
+                  isOpen={cameraScannerOpen}
+                  onClose={() => setCameraScannerOpen(false)}
+                  onDetected={handleAdminCameraDetected}
+                />
 
                 <div className="form-group row">
                   <div>

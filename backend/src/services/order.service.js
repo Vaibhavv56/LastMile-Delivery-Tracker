@@ -582,7 +582,15 @@ export const estimateOrderChargesService = async (data) => {
 
 export const createOrderService = async (data, adminId, actorRole = "CUSTOMER") => {
 
-    // 1. Customer
+    // 1. Address Plausibility & Customer
+    const pickupAddrText = String(data.pickupAddress || "").trim();
+    const dropAddrText = String(data.dropAddress || "").trim();
+    if (pickupAddrText.length < 5 || !/[a-zA-Z]{2,}/.test(pickupAddrText)) {
+        throw new Error("Please provide a valid detailed pickup address.");
+    }
+    if (dropAddrText.length < 5 || !/[a-zA-Z]{2,}/.test(dropAddrText)) {
+        throw new Error("Please provide a valid detailed drop address.");
+    }
 
     const customer = await prisma.user.findUnique({
         where: {
@@ -594,7 +602,21 @@ export const createOrderService = async (data, adminId, actorRole = "CUSTOMER") 
         throw new Error("Customer not found.");
     }
 
-    // 2. Pickup Area Resolution
+    const isValidCoordPair = (lat, lng) => {
+        const la = Number(lat);
+        const ln = Number(lng);
+        return (
+            Number.isFinite(la) &&
+            Number.isFinite(ln) &&
+            la >= -90 &&
+            la <= 90 &&
+            ln >= -180 &&
+            ln <= 180 &&
+            !(la === 0 && ln === 0)
+        );
+    };
+
+    // 2. Pickup Area Resolution + Map Address Verification
     let pickupArea;
     let pLat = data.pickupLat;
     let pLng = data.pickupLng;
@@ -607,10 +629,24 @@ export const createOrderService = async (data, adminId, actorRole = "CUSTOMER") 
                 zone: true
             }
         });
+        if (!isValidCoordPair(pLat, pLng)) {
+            const verifiedCoords = await geocodeAddress(pickupAddrText);
+            if (!verifiedCoords) {
+                throw new Error(
+                    "Pickup address could not be verified on Maps. Please select an accurate address from map suggestions."
+                );
+            }
+            pLat = verifiedCoords.lat;
+            pLng = verifiedCoords.lng;
+        }
     } else {
-        if (!pLat || !pLng) {
-            const coords = await geocodeAddress(data.pickupAddress);
-            if (!coords) throw new Error("Could not locate coordinates for the pickup address.");
+        if (!isValidCoordPair(pLat, pLng)) {
+            const coords = await geocodeAddress(pickupAddrText);
+            if (!coords) {
+                throw new Error(
+                    "Pickup address could not be verified on Maps. Please select an accurate address from map suggestions."
+                );
+            }
             pLat = coords.lat;
             pLng = coords.lng;
         }
@@ -626,7 +662,7 @@ export const createOrderService = async (data, adminId, actorRole = "CUSTOMER") 
         pLng = fallbackCoords.lng;
     }
 
-    // 3. Drop Area Resolution
+    // 3. Drop Area Resolution + Map Address Verification
     let dropArea;
     let dLat = data.dropLat;
     let dLng = data.dropLng;
@@ -639,10 +675,24 @@ export const createOrderService = async (data, adminId, actorRole = "CUSTOMER") 
                 zone: true
             }
         });
+        if (!isValidCoordPair(dLat, dLng)) {
+            const verifiedCoords = await geocodeAddress(dropAddrText);
+            if (!verifiedCoords) {
+                throw new Error(
+                    "Drop address could not be verified on Maps. Please select an accurate address from map suggestions."
+                );
+            }
+            dLat = verifiedCoords.lat;
+            dLng = verifiedCoords.lng;
+        }
     } else {
-        if (!dLat || !dLng) {
-            const coords = await geocodeAddress(data.dropAddress);
-            if (!coords) throw new Error("Could not locate coordinates for the drop address.");
+        if (!isValidCoordPair(dLat, dLng)) {
+            const coords = await geocodeAddress(dropAddrText);
+            if (!coords) {
+                throw new Error(
+                    "Drop address could not be verified on Maps. Please select an accurate address from map suggestions."
+                );
+            }
             dLat = coords.lat;
             dLng = coords.lng;
         }
