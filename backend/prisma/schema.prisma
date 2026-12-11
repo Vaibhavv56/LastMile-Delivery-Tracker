@@ -250,6 +250,14 @@ model Order {
 
   dropPincode String
 
+  pickupLatitude Float?
+
+  pickupLongitude Float?
+
+  dropLatitude Float?
+
+  dropLongitude Float?
+
   pickupZoneId Int
 
   pickupZone Zone @relation("PickupZone", fields: [pickupZoneId], references: [id])

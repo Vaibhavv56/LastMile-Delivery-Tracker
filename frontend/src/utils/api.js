@@ -565,11 +565,32 @@ export const api = {
     return handleResponse(response);
   },
 
-  updateAgentAvailability: async (availability) => {
+  updateAgentAvailability: async (availability, coords = null) => {
     const response = await fetch(`${API_BASE_URL}/agent-dashboard/availability`, {
       method: "PATCH",
       headers: getHeaders(),
-      body: JSON.stringify({ availability: Boolean(availability) }),
+      body: JSON.stringify({
+        availability: Boolean(availability),
+        latitude: coords?.latitude,
+        longitude: coords?.longitude,
+      }),
+    });
+    return handleResponse(response);
+  },
+
+  updateAgentLocation: async (latitude, longitude, orderId = null) => {
+    const response = await fetch(`${API_BASE_URL}/agent-dashboard/location`, {
+      method: "PATCH",
+      headers: getHeaders(),
+      body: JSON.stringify({ latitude, longitude, orderId }),
+    });
+    return handleResponse(response);
+  },
+
+  getLiveMap: async () => {
+    const response = await fetch(`${API_BASE_URL}/admin/live-map`, {
+      method: "GET",
+      headers: getHeaders(),
     });
     return handleResponse(response);
   },

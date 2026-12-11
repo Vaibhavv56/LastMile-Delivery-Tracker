@@ -60,7 +60,7 @@ export default function Header({
       case "agents":
         return "Delivery Agents";
       case "zones":
-        return "Zones & Areas";
+        return "Live Map";
       case "rates":
         return "Automated Pricing";
       case "cod":

@@ -5,7 +5,7 @@ import DashboardHome from "./modules/DashboardHome";
 import OrdersModule from "./modules/OrdersModule";
 import CustomersModule from "./modules/CustomersModule";
 import AgentsModule from "./modules/AgentsModule";
-import ZonesModule from "./modules/ZonesModule";
+import LiveMapModule from "./modules/LiveMapModule";
 import RatesModule from "./modules/RatesModule";
 import CODChargesModule from "./modules/CODChargesModule";
 import FailedDeliveriesModule from "./modules/FailedDeliveriesModule";
@@ -419,7 +419,7 @@ export default function App() {
           />
         );
       case "zones":
-        return <ZonesModule />;
+        return <LiveMapModule />;
       case "rates":
         return <RatesModule />;
       case "cod":

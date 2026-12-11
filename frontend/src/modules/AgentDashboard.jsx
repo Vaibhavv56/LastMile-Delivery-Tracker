@@ -24,33 +24,8 @@ import {
   FileText,
   Menu
 } from "lucide-react";
-import L from "leaflet";
-import "leaflet/dist/leaflet.css";
 import { api } from "../utils/api";
-import { createTileLayer } from "../utils/mapTiles";
-
-const ZONE_COORDS = {
-  Hinjewadi: [18.59, 73.74],
-  Wakad: [18.59, 73.79],
-  "Pimpri-Chinchwad": [18.63, 73.79],
-  Bhosari: [18.63, 73.84],
-  Bavdhan: [18.53, 73.74],
-  Baner: [18.55, 73.79],
-  Pashan: [18.52, 73.79],
-  Aundh: [18.57, 73.82],
-  Kothrud: [18.49, 73.79],
-  Warje: [18.46, 73.76],
-  "Sinhagad Road": [18.46, 73.82],
-  Shivajinagar: [18.52, 73.84],
-  Swargate: [18.49, 73.84],
-  Katraj: [18.46, 73.86],
-  Yerwada: [18.57, 73.88],
-  Camp: [18.51, 73.88],
-  "Kalyani Nagar": [18.55, 73.91],
-  "Viman Nagar": [18.60, 73.92],
-  Kharadi: [18.58, 73.96],
-  Hadapsar: [18.49, 73.94]
-};
+import LiveRouteMap, { hasCoords } from "../components/LiveRouteMap";
 
 export default function AgentDashboard({ user, onLogout, darkMode, setDarkMode }) {
   const [profile, setProfile] = useState(null);
@@ -84,9 +59,9 @@ export default function AgentDashboard({ user, onLogout, darkMode, setDarkMode }
     licenseNumber: ""
   });
 
-  // Map reference
-  const mapRef = useRef(null);
-  const mapContainerId = "agent-leaflet-map";
+  const [agentGps, setAgentGps] = useState(null);
+  const [gpsError, setGpsError] = useState("");
+  const watchIdRef = useRef(null);
 
   // 1. Fetch Agent Profile, Orders, Notifications
   const loadDashboardData = async () => {
@@ -132,23 +107,43 @@ export default function AgentDashboard({ user, onLogout, darkMode, setDarkMode }
     return "Good Evening";
   };
 
-  // Toggle availability status
+  const readCurrentPosition = () =>
+    new Promise((resolve, reject) => {
+      if (!navigator.geolocation) {
+        reject(new Error("This browser cannot share location."));
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+        () => reject(new Error("Allow location access. Active agents must keep location on.")),
+        { enableHighAccuracy: true, timeout: 12000, maximumAge: 5000 }
+      );
+    });
+
+  // Toggle availability status. Going active requires a live GPS fix.
   const handleAvailabilityToggle = async () => {
     if (!profile) return;
     const nextAvailability = !profile.agentProfile.availability;
+    setGpsError("");
     try {
-      const res = await api.updateAgentAvailability(nextAvailability);
+      let coords = null;
+      if (nextAvailability) {
+        coords = await readCurrentPosition();
+        setAgentGps(coords);
+      }
+      const res = await api.updateAgentAvailability(nextAvailability, coords);
       if (res.success) {
         setProfile({
           ...profile,
           agentProfile: {
             ...profile.agentProfile,
-            availability: nextAvailability
+            availability: nextAvailability,
+            location: res.data?.location || profile.agentProfile.location
           }
         });
       }
     } catch (err) {
-      console.error("Failed to update availability:", err);
+      setGpsError(err.message || "Location is required before you can go active.");
     }
   };
 
@@ -223,102 +218,62 @@ export default function AgentDashboard({ user, onLogout, darkMode, setDarkMode }
   const activeOrders = orders.filter(o => ["ASSIGNED", "PICKED_UP", "IN_TRANSIT", "OUT_FOR_DELIVERY"].includes(o.status));
   const selectedOrder = orders.find(o => o.id === selectedOrderId);
 
-  // Initialize Map for selected order details view
   useEffect(() => {
-    if (selectedOrder && activeTab === "deliveries") {
-      // Small timeout to allow container element mounting
-      setTimeout(() => {
-        const mapContainer = document.getElementById(mapContainerId);
-        if (!mapContainer) return;
-
-        // Clean up previous map if exists
-        if (mapRef.current) {
-          mapRef.current.remove();
-          mapRef.current = null;
-        }
-
-        // Parse pickup & drop zone centers
-        const pCoords = ZONE_COORDS[selectedOrder.pickupZone?.name] || [18.52, 73.85];
-        const dCoords = ZONE_COORDS[selectedOrder.dropZone?.name] || [18.53, 73.86];
-
-        // Mock current agent location right in between
-        const currentAgentLoc = [
-          (pCoords[0] + dCoords[0]) / 2,
-          (pCoords[1] + dCoords[1]) / 2
-        ];
-
-        // Initialize Leaflet map centered between pickup and drop
-        const map = L.map(mapContainerId, {
-          zoomControl: true,
-          scrollWheelZoom: true,
-        }).setView(currentAgentLoc, 13);
-
-        mapRef.current = map;
-
-        // Add tile layer (Geoapify positron / CARTO / OSM fallback)
-        createTileLayer(L, "positron").addTo(map);
-
-        // Customize Markers
-        const pickupIcon = L.divIcon({
-          className: "custom-leaflet-marker",
-          html: `<div style="background-color: var(--primary); border: 2px solid white; width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 2px 4px rgba(0,0,0,0.3);"></div>`,
-          iconSize: [14, 14],
-          iconAnchor: [7, 7]
-        });
-
-        const dropIcon = L.divIcon({
-          className: "custom-leaflet-marker",
-          html: `<div style="background-color: var(--success, #10b981); border: 2px solid white; width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 2px 4px rgba(0,0,0,0.3);"></div>`,
-          iconSize: [14, 14],
-          iconAnchor: [7, 7]
-        });
-
-        const agentIcon = L.divIcon({
-          className: "custom-leaflet-marker",
-          html: `<div style="background-color: var(--primary); border: 2px solid white; width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 2px 6px rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center;"><div style="width: 6px; height: 6px; background-color: white; border-radius: 50%;"></div></div>`,
-          iconSize: [16, 16],
-          iconAnchor: [8, 8]
-        });
-
-        // Add Markers
-        L.marker(pCoords, { icon: pickupIcon }).addTo(map).bindPopup("<b>Pickup Address:</b><br/>" + selectedOrder.pickupAddressLine);
-        L.marker(dCoords, { icon: dropIcon }).addTo(map).bindPopup("<b>Destination:</b><br/>" + selectedOrder.dropAddressLine);
-        const agentMarker = L.marker(currentAgentLoc, { icon: agentIcon }).addTo(map).bindPopup("<b>Your Current GPS Location</b>");
-
-        // Draw Route line
-        const routeLine = L.polyline([pCoords, currentAgentLoc, dCoords], {
-          color: "var(--border-focus)",
-          weight: 3,
-          opacity: 0.8,
-          dashArray: "6, 6"
-        }).addTo(map);
-
-        // Adjust bounds
-        map.fitBounds(routeLine.getBounds(), { padding: [40, 40] });
-
-        // Simulate GPS update every 12 seconds
-        const timer = setInterval(() => {
-          if (!mapRef.current) return;
-          // Random walk nudge
-          currentAgentLoc[0] += (Math.random() - 0.5) * 0.002;
-          currentAgentLoc[1] += (Math.random() - 0.5) * 0.002;
-          agentMarker.setLatLng(currentAgentLoc);
-        }, 12000);
-
-        return () => clearInterval(timer);
-      }, 300);
+    const online = !!profile?.agentProfile?.availability;
+    if (!online) {
+      if (watchIdRef.current != null) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
+      return undefined;
     }
-  }, [selectedOrderId, activeTab]);
 
-  // Clean map reference on component unmount
-  useEffect(() => {
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      (pos) => {
+        const coords = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
+        setAgentGps(coords);
+        setGpsError("");
+        api.updateAgentLocation(coords.latitude, coords.longitude, selectedOrderId).catch(() => {});
+      },
+      () => {
+        setGpsError("Location stopped. You were set offline because active agents must share GPS.");
+        api.updateAgentAvailability(false).catch(() => {});
+        setProfile((prev) => prev ? {
+          ...prev,
+          agentProfile: { ...prev.agentProfile, availability: false }
+        } : prev);
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 }
+    );
+
     return () => {
-      if (mapRef.current) {
-        mapRef.current.remove();
-        mapRef.current = null;
+      if (watchIdRef.current != null) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
       }
     };
-  }, []);
+  }, [profile?.agentProfile?.availability, selectedOrderId]);
+
+  const routeOrders = selectedOrder ? [selectedOrder] : activeOrders;
+  const routePickups = routeOrders
+    .filter((order) => hasCoords(order.pickupLatitude, order.pickupLongitude))
+    .map((order) => ({
+      pairId: order.id,
+      lat: order.pickupLatitude,
+      lng: order.pickupLongitude,
+      label: order.pickupAddressLine,
+    }));
+  const routeDrops = routeOrders
+    .filter((order) => hasCoords(order.dropLatitude, order.dropLongitude))
+    .map((order) => ({
+      pairId: order.id,
+      lat: order.dropLatitude,
+      lng: order.dropLongitude,
+      label: order.dropAddressLine,
+    }));
+  const selfPin = agentGps
+    ? { lat: agentGps.latitude, lng: agentGps.longitude, label: "Your live location" }
+    : null;
 
   // Determine the next status transition
   const getNextStatusOptions = (currentStatus) => {
@@ -517,6 +472,7 @@ export default function AgentDashboard({ user, onLogout, darkMode, setDarkMode }
             <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "8px 14px", border: "1px solid var(--border)", borderRadius: "var(--radius-md)", backgroundColor: "var(--bg-card)" }}>
               <span style={{ fontSize: "0.75rem", fontWeight: "800", color: "var(--text-secondary)" }}>
                 STATUS: {profile?.agentProfile?.availability ? "ONLINE" : "OFFLINE"}
+                {profile?.agentProfile?.availability ? " · GPS required" : ""}
               </span>
               <button
                 type="button"
@@ -545,6 +501,11 @@ export default function AgentDashboard({ user, onLogout, darkMode, setDarkMode }
               </button>
             </div>
           </div>
+          {gpsError && (
+            <div style={{ marginBottom: "16px", padding: "10px 12px", border: "1px solid #fecaca", borderRadius: "8px", color: "#b91c1c", fontSize: "0.8rem" }}>
+              {gpsError}
+            </div>
+          )}
 
           {/* SUMMARY STATS CARDS */}
           {activeTab === "deliveries" && !selectedOrderId && (
@@ -764,8 +725,14 @@ export default function AgentDashboard({ user, onLogout, darkMode, setDarkMode }
                     </div>
 
                     <div style={{ border: "1px solid var(--border)", borderRadius: "var(--radius-md)", overflow: "hidden", position: "relative" }}>
-                      {/* Leaflet Map Div */}
-                      <div id={mapContainerId} style={{ width: "100%", height: "420px", zIndex: 1, filter: "grayscale(100%) contrast(1.05) brightness(0.95)" }} />
+                      <LiveRouteMap
+                        mapId="agent-order-map"
+                        height={420}
+                        pickups={routePickups}
+                        drops={routeDrops}
+                        self={selfPin}
+                        fitKey={`order-${selectedOrder?.id || "none"}-${selfPin ? "gps" : "nogps"}`}
+                      />
                     </div>
                   </div>
                 </div>

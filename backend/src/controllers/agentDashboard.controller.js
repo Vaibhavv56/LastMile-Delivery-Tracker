@@ -8,7 +8,8 @@ export const getAgentProfile = async (req, res) => {
       include: {
         agentProfile: {
           include: {
-            currentZone: true
+            currentZone: true,
+            location: true
           }
         }
       }
@@ -66,13 +67,39 @@ export const updateAgentProfile = async (req, res) => {
 
 export const updateAgentAvailability = async (req, res) => {
   try {
-    const { availability } = req.body;
+    const turningOn = Boolean(req.body.availability);
+    const latitude = Number(req.body.latitude);
+    const longitude = Number(req.body.longitude);
+
+    const profile = await prisma.agentProfile.findUnique({
+      where: { userId: req.user.id },
+      include: { location: true }
+    });
+
+    if (!profile) {
+      return res.status(404).json({ success: false, message: "Agent profile not found." });
+    }
+
+    if (turningOn) {
+      const hasFreshFix = Number.isFinite(latitude) && Number.isFinite(longitude);
+      if (!hasFreshFix) {
+        return res.status(400).json({
+          success: false,
+          message: "Turn on location before going active. Active agents must share live GPS."
+        });
+      }
+
+      await prisma.agentLocation.upsert({
+        where: { agentId: profile.id },
+        update: { latitude, longitude, lastSeen: new Date() },
+        create: { agentId: profile.id, latitude, longitude, lastSeen: new Date() }
+      });
+    }
 
     const updatedProfile = await prisma.agentProfile.update({
       where: { userId: req.user.id },
-      data: {
-        availability: Boolean(availability)
-      }
+      data: { availability: turningOn },
+      include: { location: true }
     });
 
     return res.status(200).json({ success: true, data: updatedProfile });

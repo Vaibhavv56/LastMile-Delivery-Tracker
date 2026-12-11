@@ -803,6 +803,14 @@ export const createOrderService = async (data, adminId, actorRole = "CUSTOMER") 
 
             dropPincode: dropArea.pincode,
 
+            pickupLatitude: Number(pLat),
+
+            pickupLongitude: Number(pLng),
+
+            dropLatitude: Number(dLat),
+
+            dropLongitude: Number(dLng),
+
             pickupZoneId: pickupArea.zoneId,
 
             dropZoneId: dropArea.zoneId,
@@ -909,7 +917,15 @@ export const getAllOrdersService = async (query) => {
 
                 customer: true,
 
-                assignedAgent: true,
+                assignedAgent: {
+                    include: {
+                        agentProfile: {
+                            include: {
+                                location: true
+                            }
+                        }
+                    }
+                },
 
                 pickupZone: true,
 

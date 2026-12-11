@@ -33,7 +33,7 @@ export default function Sidebar({
     { id: "orders", label: "Orders", icon: Package },
     { id: "customers", label: "Customers", icon: Users },
     { id: "agents", label: "Delivery Agents", icon: Truck },
-    { id: "zones", label: "Zones & Areas", icon: MapPin },
+    { id: "zones", label: "Live Map", icon: MapPin },
     { id: "rates", label: "Automated Pricing", icon: Sparkles },
     { id: "cod", label: "COD Charges", icon: CircleDollarSign },
     { id: "failed", label: "Failed Deliveries", icon: AlertTriangle },

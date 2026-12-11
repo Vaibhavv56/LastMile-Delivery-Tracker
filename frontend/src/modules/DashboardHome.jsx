@@ -327,7 +327,7 @@ export default function DashboardHome({
           <Plus size={14} /> Add Agent
         </button>
         <button onClick={onCreateZone} className="btn btn-secondary btn-sm" style={{ padding: "6px 12px", fontSize: "0.8rem" }}>
-          <Plus size={14} /> Create Zone
+          <Plus size={14} /> Live Map
         </button>
         <button onClick={onAddRate} className="btn btn-secondary btn-sm" style={{ padding: "6px 12px", fontSize: "0.8rem" }}>
           <Plus size={14} /> Pricing Automation
