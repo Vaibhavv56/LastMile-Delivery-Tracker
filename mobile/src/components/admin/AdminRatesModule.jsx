@@ -131,17 +131,17 @@ export default function AdminRatesModule({
       });
       if (res.success && res.data) {
         applyPolicyResponse(res.data);
-        Alert.alert("Saved", "AI Pricing Agent policy updated.");
+        Alert.alert("Saved", "Automated Pricing Policy updated.");
       }
     } catch (err) {
-      Alert.alert("Error", err.message || "Failed to update AI policy.");
+      Alert.alert("Error", err.message || "Failed to update automation policy.");
     } finally {
       setSavingPolicy(false);
     }
   };
 
   const handleResetAiPolicy = () => {
-    Alert.alert("Reset AI Policy", "Restore factory defaults?", [
+    Alert.alert("Reset Automation Policy", "Restore factory defaults?", [
       { text: "Cancel", style: "cancel" },
       {
         text: "Reset",
@@ -194,12 +194,12 @@ export default function AdminRatesModule({
   const pickerConfig = (() => {
     if (activePicker === "aiModel") {
       return {
-        title: "Select Gemini Model",
+        title: "Select Engine Tier",
         options: [
-          { value: "gemini-2.5-flash", label: "gemini-2.5-flash (Recommended)" },
-          { value: "gemini-flash-latest", label: "gemini-flash-latest" },
-          { value: "gemini-2.5-flash-lite", label: "gemini-2.5-flash-lite" },
-          { value: "gemini-2.5-pro", label: "gemini-2.5-pro" },
+          { value: "gemini-2.5-flash", label: "Standard Fast Engine (Recommended)" },
+          { value: "gemini-flash-latest", label: "Balanced Dynamic Engine" },
+          { value: "gemini-2.5-flash-lite", label: "Lightweight High-Speed Engine" },
+          { value: "gemini-2.5-pro", label: "High-Precision Analysis Engine" },
         ],
         selectedValue: aiPolicy.model,
         onSelect: (v) => setAiPolicy({ ...aiPolicy, model: v }),
@@ -251,10 +251,10 @@ export default function AdminRatesModule({
       <View style={styles.titleSection}>
         <View style={{ flex: 1 }}>
           <Text style={[styles.pageTitle, { color: theme.textPrimary }]}>
-            AI Pricing Agent
+            Automated Pricing Engine
           </Text>
           <Text style={[styles.pageSub, { color: theme.textMuted }]}>
-            Dynamic multi-factor Gemini pricing policy (static rate cards removed)
+            Dynamic multi-factor shipment pricing automation — rule-based & telemetry-driven
           </Text>
         </View>
       </View>
@@ -270,7 +270,7 @@ export default function AdminRatesModule({
         </View>
       ) : (
         <View style={{ gap: 14 }}>
-          {/* Editable AI Policy Card */}
+          {/* Editable Automation Policy Card */}
           <View
             style={[
               styles.card,
@@ -281,7 +281,7 @@ export default function AdminRatesModule({
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
                 <Sliders size={16} color={theme.primary} />
                 <Text style={{ fontSize: 15, fontWeight: "800", color: theme.textPrimary }}>
-                  Dynamic AI Pricing Policy
+                  Dynamic Pricing Automation Policy
                 </Text>
               </View>
               <Switch
@@ -336,8 +336,16 @@ export default function AdminRatesModule({
             <View style={styles.row2}>
               <View style={{ flex: 1 }}>
                 <SelectField
-                  label="Gemini Model"
-                  valueLabel={aiPolicy.model}
+                  label="Automation Engine Tier"
+                  valueLabel={
+                    aiPolicy.model === "gemini-2.5-pro"
+                      ? "High-Precision Analysis Engine"
+                      : aiPolicy.model === "gemini-2.5-flash-lite"
+                      ? "Lightweight High-Speed Engine"
+                      : aiPolicy.model === "gemini-flash-latest"
+                      ? "Balanced Dynamic Engine"
+                      : "Standard Fast Engine"
+                  }
                   onPress={() => setActivePicker("aiModel")}
                   theme={theme}
                 />
@@ -418,7 +426,7 @@ export default function AdminRatesModule({
 
             <View>
               <Text style={[styles.label, { color: theme.textSecondary }]}>
-                Custom Gemini Pricing Instructions
+                Custom Pricing Automation Rules
               </Text>
               <TextInput
                 multiline
@@ -426,7 +434,7 @@ export default function AdminRatesModule({
                 style={[styles.input, { minHeight: 68, textAlignVertical: "top", backgroundColor: theme.bgApp, borderColor: theme.border, color: theme.textPrimary }]}
                 value={aiPolicy.adminCustomInstructions}
                 onChangeText={(v) => setAiPolicy({ ...aiPolicy, adminCustomInstructions: v })}
-                placeholder="Instructions for how Gemini evaluates traffic, size, urgency..."
+                placeholder="Specify rules for how pricing adjusts for traffic, size, urgency..."
                 placeholderTextColor={theme.textMuted}
               />
             </View>
@@ -446,13 +454,13 @@ export default function AdminRatesModule({
                 disabled={savingPolicy}
               >
                 <Text style={{ color: theme.textActiveItem, fontWeight: "700", fontSize: 12 }}>
-                  {savingPolicy ? "Saving..." : "Save AI Policy"}
+                  {savingPolicy ? "Saving..." : "Save Policy"}
                 </Text>
               </TouchableOpacity>
             </View>
           </View>
 
-          {/* Live AI Simulator Card */}
+          {/* Live Automated Simulator Card */}
           <View
             style={[
               styles.card,
@@ -462,7 +470,7 @@ export default function AdminRatesModule({
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
               <Sparkles size={16} color={theme.primary} />
               <Text style={{ fontSize: 15, fontWeight: "800", color: theme.textPrimary }}>
-                Live AI Price Simulator
+                Live Automated Price Simulator
               </Text>
             </View>
 
@@ -531,7 +539,7 @@ export default function AdminRatesModule({
             >
               <Play size={14} color={theme.textActiveItem} />
               <Text style={{ color: theme.textActiveItem, fontWeight: "700", fontSize: 12 }}>
-                {simulating ? "Evaluating via Gemini..." : "Run AI Simulation"}
+                {simulating ? "Calculating Quote..." : "Run Price Simulation"}
               </Text>
             </TouchableOpacity>
 
@@ -547,7 +555,7 @@ export default function AdminRatesModule({
               <View style={[styles.rateCard, { backgroundColor: theme.bgApp, borderColor: theme.border }]}>
                 <View style={styles.rowBetween}>
                   <Text style={{ fontSize: 11, fontWeight: "800", color: theme.primary }}>
-                    {simResult.mode} • {simResult.multiplierApplied}x
+                    {simResult.mode === "AUTOMATED_PRICING" ? "AUTOMATED" : simResult.mode} • {simResult.multiplierApplied}x
                   </Text>
                   <Text style={{ fontSize: 11, color: theme.textMuted }}>
                     {simResult.telemetry?.distanceKm} km • {simResult.telemetry?.trafficLevel} traffic
@@ -558,7 +566,7 @@ export default function AdminRatesModule({
                     Baseline: ₹{Number(simResult.baseDeliveryCharge).toFixed(2)}
                   </Text>
                   <Text style={{ fontSize: 14, fontWeight: "800", color: theme.primary }}>
-                    AI Delivery: ₹{Number(simResult.recommendedDeliveryCharge).toFixed(2)}
+                    Automated Fee: ₹{Number(simResult.recommendedDeliveryCharge).toFixed(2)}
                   </Text>
                 </View>
                 <Text style={{ fontSize: 11, color: theme.textSecondary, fontStyle: "italic" }}>

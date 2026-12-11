@@ -46,7 +46,8 @@ export const detectParcelDimensionsFromImage = async ({
         "- Compare against any visible reference cues (hands ~18 cm, phone ~15 cm, keyboard, tape ~4.8 cm, A4 label ~21x29.7 cm, floor tiles ~30-60 cm, desk/chair proportions).",
         "- Predict external bounding dimensions in cm: lengthCm >= widthCm, and heightCm.",
         "- Estimate shipping weight (estimatedWeightKg) and classify packageType.",
-        notes ? `Context: ${String(notes).slice(0, 200)}` : ""
+        notes ? `Context: ${String(notes).slice(0, 200)}` : "",
+        "In the reasoning field, describe visual cues cleanly in neutral metrology language without naming model or brand names."
     ]
         .filter(Boolean)
         .join("\n");
@@ -145,7 +146,7 @@ export const detectParcelDimensionsFromImage = async ({
         volumetricWeightKg,
         packageType: String(parsed.packageType || "Parcel Box").trim().slice(0, 60),
         confidence,
-        reasoning: String(parsed.reasoning || "Dimensions estimated via computer vision.").trim(),
+        reasoning: String(parsed.reasoning || "Dimensions estimated via automated vision.").trim(),
         model: "gemini-2.5-flash"
     };
 };

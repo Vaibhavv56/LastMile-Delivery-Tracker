@@ -92,14 +92,14 @@ export default function RatesModule() {
         setAiPolicy(res.data);
       }
     } catch (err) {
-      alert(err.message || "Failed to save AI policy.");
+      alert(err.message || "Failed to save automation policy.");
     } finally {
       setSavingPolicy(false);
     }
   };
 
   const handleResetAiPolicy = async () => {
-    if (!window.confirm("Reset AI Pricing Policy to factory defaults?")) return;
+    if (!window.confirm("Reset Automated Pricing Policy to factory defaults?")) return;
     try {
       setSavingPolicy(true);
       const res = await api.resetAiPricingPolicy();
@@ -144,29 +144,29 @@ export default function RatesModule() {
       <div className="page-title-section">
         <div>
           <h1 className="page-title" style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <Sparkles size={22} className="text-primary" /> AI Pricing Agent (Gemini)
+            <Sparkles size={22} className="text-primary" /> Automated Pricing Engine
           </h1>
           <p className="page-subtitle">
-            Dynamic multi-factor shipment pricing powered by Gemini LLM — static rate cards removed
+            Dynamic multi-factor shipment pricing automation powered by live operational telemetry
           </p>
         </div>
       </div>
 
       {loading ? (
         <div className="table-card" style={{ padding: "40px", textAlign: "center" }}>
-          Loading AI Pricing Agent settings...
+          Loading Automated Pricing Engine settings...
         </div>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: "20px" }}>
-          {/* Editable AI Policy Card */}
+          {/* Editable Automation Policy Card */}
           <form onSubmit={handleSaveAiPolicy} className="table-card" style={{ padding: "22px" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", gap: "12px" }}>
               <div>
                 <h3 style={{ fontSize: "1rem", fontWeight: "800", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
-                  <Sliders size={18} className="text-primary" /> Dynamic AI Pricing Policy
+                  <Sliders size={18} className="text-primary" /> Dynamic Pricing Automation Policy
                 </h3>
                 <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", margin: "4px 0 0 0" }}>
-                  Edit baseline tariffs, traffic/distance/size weights & Gemini instructions
+                  Edit baseline tariffs, traffic/distance/size weights & custom automation rules
                 </p>
               </div>
               <label style={{ display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "0.8rem", fontWeight: "700", cursor: "pointer" }}>
@@ -175,7 +175,7 @@ export default function RatesModule() {
                   checked={!!aiPolicy.enabled}
                   onChange={(e) => setAiPolicy({ ...aiPolicy, enabled: e.target.checked })}
                 />
-                {aiPolicy.enabled ? "AI Enabled" : "Baseline Only"}
+                {aiPolicy.enabled ? "Automation Enabled" : "Baseline Only"}
               </label>
             </div>
 
@@ -231,16 +231,16 @@ export default function RatesModule() {
 
             <div className="form-group row">
               <div>
-                <label className="form-label">Gemini Model</label>
+                <label className="form-label">Automation Engine Tier</label>
                 <select
                   className="form-input"
                   value={aiPolicy.model}
                   onChange={(e) => setAiPolicy({ ...aiPolicy, model: e.target.value })}
                 >
-                  <option value="gemini-2.5-flash">gemini-2.5-flash (Recommended)</option>
-                  <option value="gemini-flash-latest">gemini-flash-latest</option>
-                  <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
-                  <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+                  <option value="gemini-2.5-flash">Standard Fast Engine (Recommended)</option>
+                  <option value="gemini-flash-latest">Balanced Dynamic Engine</option>
+                  <option value="gemini-2.5-flash-lite">Lightweight High-Speed Engine</option>
+                  <option value="gemini-2.5-pro">High-Precision Analysis Engine</option>
                 </select>
               </div>
               <div>
@@ -337,14 +337,14 @@ export default function RatesModule() {
             </div>
 
             <div className="form-group">
-              <label className="form-label">Admin Custom Pricing Instructions (Prompt Policy)</label>
+              <label className="form-label">Custom Pricing Automation Rules</label>
               <textarea
                 rows={3}
                 className="form-input"
                 style={{ minHeight: "76px", resize: "vertical" }}
                 value={aiPolicy.adminCustomInstructions}
                 onChange={(e) => setAiPolicy({ ...aiPolicy, adminCustomInstructions: e.target.value })}
-                placeholder="Tell Gemini how to balance promotions, traffic congestion, heavy packages, or fleet load..."
+                placeholder="Specify custom business rules for promotions, peak traffic congestion, heavy packages, or fleet load..."
               />
             </div>
 
@@ -358,19 +358,19 @@ export default function RatesModule() {
                 <RotateCcw size={15} /> Reset Defaults
               </button>
               <button type="submit" className="btn btn-primary" disabled={savingPolicy}>
-                {savingPolicy ? "Saving Policy..." : "Save AI Policy"}
+                {savingPolicy ? "Saving Policy..." : "Save Automation Policy"}
               </button>
             </div>
           </form>
 
-          {/* Live AI Pricing Simulator Card */}
+          {/* Live Automated Pricing Simulator Card */}
           <div className="table-card" style={{ padding: "22px" }}>
             <div style={{ marginBottom: "16px" }}>
               <h3 style={{ fontSize: "1rem", fontWeight: "800", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
-                <Sparkles size={18} className="text-primary" /> Live AI Price Simulator
+                <Sparkles size={18} className="text-primary" /> Live Automated Price Simulator
               </h3>
               <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", margin: "4px 0 0 0" }}>
-                Test how Gemini prices any route using live traffic, parcel size, weight & zone demand
+                Test automated pricing across routes using live traffic, parcel size, weight & zone demand
               </p>
             </div>
 
@@ -453,7 +453,7 @@ export default function RatesModule() {
               </div>
 
               <button type="submit" className="btn btn-primary" style={{ width: "100%" }} disabled={simulating}>
-                <Play size={15} /> {simulating ? "Evaluating via Gemini AI..." : "Run AI Price Simulation"}
+                <Play size={15} /> {simulating ? "Calculating Automated Quote..." : "Run Price Simulation"}
               </button>
             </form>
 
@@ -465,7 +465,7 @@ export default function RatesModule() {
               <div style={{ marginTop: "18px", padding: "16px", border: "1px solid var(--border)", borderRadius: "var(--radius-md)", backgroundColor: "var(--bg-app)" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
                   <span style={{ fontSize: "0.72rem", fontWeight: "800", padding: "3px 8px", borderRadius: "12px", backgroundColor: "var(--primary-light)", color: "var(--primary)" }}>
-                    {simResult.mode} • {simResult.model}
+                    {simResult.mode === "AUTOMATED_PRICING" ? "AUTOMATED PRICING" : simResult.mode}
                   </span>
                   <span style={{ fontSize: "0.72rem", color: "var(--text-muted)", fontWeight: "600" }}>
                     Multiplier: {simResult.multiplierApplied}x ({simResult.deltaPct >= 0 ? `+${simResult.deltaPct}%` : `${simResult.deltaPct}%`})
@@ -478,7 +478,7 @@ export default function RatesModule() {
                     <div style={{ fontSize: "0.95rem", fontWeight: "700" }}>₹{Number(simResult.baseDeliveryCharge).toFixed(2)}</div>
                   </div>
                   <div style={{ padding: "8px", borderRadius: "var(--radius-sm)", backgroundColor: "var(--surface)" }}>
-                    <div style={{ fontSize: "0.68rem", color: "var(--text-muted)" }}>AI Delivery Fee</div>
+                    <div style={{ fontSize: "0.68rem", color: "var(--text-muted)" }}>Automated Fee</div>
                     <div style={{ fontSize: "0.95rem", fontWeight: "800", color: "var(--primary)" }}>₹{Number(simResult.recommendedDeliveryCharge).toFixed(2)}</div>
                   </div>
                   <div style={{ padding: "8px", borderRadius: "var(--radius-sm)", backgroundColor: "var(--surface)" }}>

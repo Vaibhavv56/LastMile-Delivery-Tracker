@@ -329,7 +329,7 @@ export default function AdminOrdersModule({
       !newOrder.heightCm ||
       !newOrder.actualWeight
     ) {
-      setErrorMessage("Select areas, dimensions, and weight first to compute AI quote.");
+      setErrorMessage("Select areas, dimensions, and weight first to compute automated quote.");
       return;
     }
     try {
@@ -355,7 +355,7 @@ export default function AdminOrdersModule({
         }));
       }
     } catch (err) {
-      setErrorMessage(err.message || "Failed to evaluate AI quote.");
+      setErrorMessage(err.message || "Failed to evaluate automated quote.");
     } finally {
       setEstimatingQuote(false);
     }
@@ -1734,7 +1734,7 @@ export default function AdminOrdersModule({
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
                     <Sparkles size={13} color={theme.primary} />
                     <Text style={{ fontSize: 12, fontWeight: "800", color: theme.textPrimary }}>
-                      AI Quote & Price Override
+                      Automated Quote & Override
                     </Text>
                   </View>
                   <TouchableOpacity
@@ -1743,7 +1743,7 @@ export default function AdminOrdersModule({
                     disabled={estimatingQuote}
                   >
                     <Text style={{ fontSize: 11, fontWeight: "700", color: theme.primary }}>
-                      {estimatingQuote ? "Evaluating..." : "Get AI Quote"}
+                      {estimatingQuote ? "Evaluating..." : "Automated Quote"}
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -1765,7 +1765,7 @@ export default function AdminOrdersModule({
                     <TextInput
                       style={[styles.input, { backgroundColor: theme.bgCard, borderColor: theme.border, color: theme.textPrimary }]}
                       keyboardType="decimal-pad"
-                      placeholder="Auto AI Price"
+                      placeholder="Auto-Calculated"
                       placeholderTextColor={theme.textMuted}
                       value={newOrder.customDeliveryCharge}
                       onChangeText={(v) => setNewOrder({ ...newOrder, customDeliveryCharge: v })}
@@ -1776,7 +1776,7 @@ export default function AdminOrdersModule({
                     <TextInput
                       style={[styles.input, { backgroundColor: theme.bgCard, borderColor: theme.border, color: theme.textPrimary }]}
                       keyboardType="decimal-pad"
-                      placeholder="Auto AI Policy"
+                      placeholder="Auto Policy Fee"
                       placeholderTextColor={theme.textMuted}
                       value={newOrder.customCodCharge}
                       onChangeText={(v) => setNewOrder({ ...newOrder, customCodCharge: v })}

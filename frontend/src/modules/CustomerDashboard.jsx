@@ -1576,7 +1576,7 @@ export default function CustomerDashboard({ user, onLogout, darkMode, setDarkMod
                           {pricingEstimate.aiPricing?.aiUsed && (
                             <div style={{ padding: "8px 10px", borderRadius: "var(--radius-sm)", backgroundColor: "var(--surface)", border: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: "4px" }}>
                               <div style={{ display: "flex", justifyContent: "space-between", fontWeight: "700", color: "var(--primary)" }}>
-                                <span>AI Dynamic Pricing Factors</span>
+                                <span>Automated Pricing Breakdown</span>
                                 <span>
                                   {pricingEstimate.aiPricing.telemetry?.distanceKm} km • {pricingEstimate.aiPricing.telemetry?.trafficLevel} Traffic • {pricingEstimate.aiPricing.telemetry?.sizeCategory}
                                 </span>

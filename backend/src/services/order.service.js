@@ -838,7 +838,7 @@ export const createOrderService = async (data, adminId, actorRole = "CUSTOMER") 
     const initialRemarks = hasAdminCustomDelivery || hasAdminCustomCod
         ? `Order Created (Admin Price Override: ₹${totalAmount.toFixed(2)})`
         : aiPricing.aiUsed
-        ? `Order Created (Gemini AI Price: ₹${totalAmount.toFixed(2)} — ${aiPricing.telemetry.distanceKm} km, ${aiPricing.telemetry.trafficLevel} traffic)`
+        ? `Order Created (Automated Price: ₹${totalAmount.toFixed(2)} — ${aiPricing.telemetry.distanceKm} km, ${aiPricing.telemetry.trafficLevel} traffic)`
         : "Order Created";
 
     await prisma.trackingHistory.create({

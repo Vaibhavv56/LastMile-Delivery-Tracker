@@ -103,7 +103,7 @@ export const saveAiPolicy = async (req, res) => {
         const policy = await updateAiPricingPolicy(req.body || {});
         res.json({
             success: true,
-            message: "AI Pricing Agent policy updated successfully.",
+            message: "Automated Pricing Policy updated successfully.",
             data: policy
         });
     } catch (err) {
@@ -119,7 +119,7 @@ export const resetAiPolicy = async (req, res) => {
         const policy = await resetAiPricingPolicy();
         res.json({
             success: true,
-            message: "AI Pricing Agent policy reset to defaults.",
+            message: "Automated Pricing Policy reset to defaults.",
             data: policy
         });
     } catch (err) {

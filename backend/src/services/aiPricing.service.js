@@ -616,7 +616,7 @@ const callGeminiPricingModel = async ({
         baseDeliveryCharge > 0 ? round2((deltaFromBase / baseDeliveryCharge) * 100) : 0;
 
     return {
-        mode: "GEMINI_AI",
+        mode: "AUTOMATED_PRICING",
         model: modelName,
         aiUsed: true,
         baseDeliveryCharge: round2(baseDeliveryCharge),
@@ -710,7 +710,7 @@ export const evaluateShipmentPriceWithAI = async ({
             multiplierApplied: 1,
             confidenceScore: 1,
             reasoningSummary:
-                "AI Dynamic Pricing is paused by Admin. Baseline policy tariff applied.",
+                "Dynamic pricing automation is paused by Admin. Baseline policy tariff applied.",
             factorBreakdown: {
                 baseZoneCharge: round2(baseDeliveryCharge),
                 distanceAdjustment: 0,
@@ -774,7 +774,7 @@ export const evaluateShipmentPriceWithAI = async ({
             demand,
             policy,
             isInterZone,
-            mode: "FALLBACK_POLICY",
+            mode: "CALIBRATED_FALLBACK",
             reasonPrefix: "Policy-calibrated pricing"
         });
     }

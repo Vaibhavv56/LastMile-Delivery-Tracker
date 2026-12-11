@@ -361,7 +361,7 @@ export default function AdminDashboardHome({
           onPress={onAddRate}
         >
           <Plus size={14} color={theme.textSecondary} />
-          <Text style={[styles.quickBtnText, { color: theme.textSecondary }]}>AI Pricing</Text>
+          <Text style={[styles.quickBtnText, { color: theme.textSecondary }]}>Pricing Policy</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.quickBtn, { backgroundColor: theme.bgCard, borderColor: theme.border }]}

@@ -303,7 +303,7 @@ export default function OrdersModule({
       !newOrder.heightCm ||
       !newOrder.actualWeight
     ) {
-      setErrorMessage("Select pickup/drop areas and parcel dimensions/weight to compute AI quote.");
+      setErrorMessage("Select pickup/drop areas and parcel dimensions/weight to compute automated quote.");
       return;
     }
     try {
@@ -333,7 +333,7 @@ export default function OrdersModule({
         }));
       }
     } catch (err) {
-      setErrorMessage(err.message || "Failed to calculate AI quote.");
+      setErrorMessage(err.message || "Failed to calculate automated quote.");
     } finally {
       setEstimatingQuote(false);
     }
@@ -1324,11 +1324,11 @@ export default function OrdersModule({
                   </div>
                 </div>
 
-                {/* AI Pricing Preview + Admin Editable Override */}
+                {/* Automated Pricing Preview + Admin Editable Override */}
                 <div style={{ padding: "14px", border: "1px solid var(--border)", borderRadius: "var(--radius-md)", backgroundColor: "var(--bg-app)", marginTop: "8px" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px", gap: "8px" }}>
                     <span style={{ fontSize: "0.8rem", fontWeight: "800", display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                      <Sparkles size={15} className="text-primary" /> AI Pricing & Admin Override
+                      <Sparkles size={15} className="text-primary" /> Automated Pricing & Override
                     </span>
                     <button
                       type="button"
@@ -1337,7 +1337,7 @@ export default function OrdersModule({
                       onClick={handleCalculateAdminQuote}
                       disabled={estimatingQuote}
                     >
-                      {estimatingQuote ? "Evaluating..." : "Get AI Quote"}
+                      {estimatingQuote ? "Evaluating..." : "Calculate Automated Quote"}
                     </button>
                   </div>
 
@@ -1359,7 +1359,7 @@ export default function OrdersModule({
                         step="0.01"
                         min="0"
                         className="form-input"
-                        placeholder="Auto AI Price if blank"
+                        placeholder="Auto-Calculated if blank"
                         value={newOrder.customDeliveryCharge}
                         onChange={(e) => setNewOrder({ ...newOrder, customDeliveryCharge: e.target.value })}
                       />
@@ -1371,7 +1371,7 @@ export default function OrdersModule({
                         step="0.01"
                         min="0"
                         className="form-input"
-                        placeholder="Auto AI Policy if blank"
+                        placeholder="Auto Policy Fee if blank"
                         value={newOrder.customCodCharge}
                         onChange={(e) => setNewOrder({ ...newOrder, customCodCharge: e.target.value })}
                       />

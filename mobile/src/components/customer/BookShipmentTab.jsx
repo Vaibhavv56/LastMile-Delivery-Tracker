@@ -774,7 +774,7 @@ export default function BookShipmentTab({
                     }}
                   >
                     <Text style={{ fontSize: 11, fontWeight: "800", color: theme.primary }}>
-                      AI Pricing ({pricingEstimate.aiPricing.telemetry?.distanceKm} km •{" "}
+                      Automated Pricing ({pricingEstimate.aiPricing.telemetry?.distanceKm} km •{" "}
                       {pricingEstimate.aiPricing.telemetry?.trafficLevel} Traffic •{" "}
                       {pricingEstimate.aiPricing.telemetry?.sizeCategory})
                     </Text>

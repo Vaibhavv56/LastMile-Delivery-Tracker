@@ -46,7 +46,7 @@ const ADMIN_NAV_ITEMS = [
   { key: "customers", label: "Customers", icon: Users },
   { key: "agents", label: "Delivery Agents", icon: Truck },
   { key: "zones", label: "Zones & Areas", icon: MapPin },
-  { key: "rates", label: "AI Pricing", icon: Sparkles },
+  { key: "rates", label: "Automated Pricing", icon: Sparkles },
   { key: "cod", label: "COD Charges", icon: CircleDollarSign },
   { key: "failed", label: "Failed Deliveries", icon: AlertTriangle },
   { key: "notifications", label: "Notifications", icon: Bell },
